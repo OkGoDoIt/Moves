@@ -411,6 +411,8 @@ struct MoveMapDetailView: View {
     @State private var isShowingDeleteError = false
     @State private var isShowingHealthOpenError = false
     @State private var isShowingRecordedLocations = false
+    @State private var focusedPart: Int?
+    @Environment(\.timelineItemActions) private var actions
 
     private var activeRenderedRoute: RenderedRoute {
         RenderedRoute.make(from: segment, coordinates: routeCoordinates)
@@ -435,15 +437,56 @@ struct MoveMapDetailView: View {
         return "\(segment.id.uuidString)|\(segment.transportMode.rawValue)|\(segment.routeMatchPolicyRaw)|\(snappingLevel)|\(start)|\(end)|\(sampleKey)"
     }
 
-    init(segment: MoveSegment) {
+    /// `focusedPart`: for a trip in parts, the part to open on (the walk, not the ride).
+    init(segment: MoveSegment, focusedPart: Int? = nil) {
         self.segment = segment
         let all = MoveRouteGeometry.rawCoordinates(for: segment)
         let signature = MoveRouteGeometry.cacheSignature(for: segment, fallback: all)
         let initialRoute = segment.manualRouteCoordinates ?? segment.cachedRouteCoordinates(for: signature) ?? all
+        let focus = focusedPart.flatMap { segment.modeParts.indices.contains($0) ? $0 : nil }
+        let framed = focus.flatMap { index in
+            RenderedRoute.make(from: segment, coordinates: initialRoute).partRoutes
+                .first { $0.partIndex == index }?.coordinates
+        } ?? initialRoute
 
-        _camera = State(initialValue: .region(MapRegionFactory.region(for: initialRoute)))
+        _camera = State(initialValue: .region(MapRegionFactory.region(for: framed)))
         _routeCoordinates = State(initialValue: initialRoute)
         _draftComment = State(initialValue: segment.comment ?? "")
+        _focusedPart = State(initialValue: focus)
+    }
+
+    /// The part shown, while the trip still has it; nil for the whole trip.
+    private var focus: Int? {
+        guard let focusedPart, segment.modeParts.indices.contains(focusedPart) else { return nil }
+        return focusedPart
+    }
+
+    private var focusedTripPart: TripModePart? {
+        focus.map { segment.modeParts[$0] }
+    }
+
+    /// The mode the toolbar button shows and changes: the part's, or the trip's.
+    private var displayedMode: TransportMode {
+        focusedTripPart?.mode ?? segment.transportMode
+    }
+
+    /// The trip's line, as one line per part when it has parts, so the shown part stands out.
+    private var drawnLines: [RenderedRoute] {
+        segment.modeParts.isEmpty ? [activeRenderedRoute] : activeRenderedRoute.partRoutes
+    }
+
+    private func emphasis(of line: RenderedRoute) -> Double {
+        guard let focus, let index = line.partIndex else { return 1 }
+        return index == focus ? 1 : 0.32
+    }
+
+    private func frameFocus() {
+        let coordinates = focus.flatMap { index in drawnLines.first { $0.partIndex == index }?.coordinates }
+            ?? routeCoordinates
+        guard !coordinates.isEmpty else { return }
+        withAnimation(.easeInOut(duration: 0.35)) {
+            camera = .region(MapRegionFactory.region(for: coordinates))
+        }
     }
 
     var body: some View {
@@ -488,7 +531,7 @@ struct MoveMapDetailView: View {
                 Button {
                     isShowingTransportPicker = true
                 } label: {
-                    Image(systemName: segment.transportMode.symbolName)
+                    Image(systemName: displayedMode.symbolName)
                         .frame(width: 40, height: 40)
                         .contentShape(Circle())
                         .glassEffect(in: Circle())
@@ -614,12 +657,15 @@ struct MoveMapDetailView: View {
                 }
 
                 if activeRenderedRoute.coordinates.count > 1 {
-                    ForEach(Array(RouteCoordinateOps.mapPolylineSegments(activeRenderedRoute.coordinates).enumerated()), id: \.offset) { _, coordinates in
-                        MapPolyline(coordinates: coordinates)
-                            .stroke(
-                                activeRenderedRoute.strokeGradient(shadeBySpeed: shadeRoutesBySpeed),
-                                style: RouteStrokeStyle.make(for: activeRenderedRoute)
-                            )
+                    // A trip in parts draws a line per part; the part shown sits on top.
+                    ForEach(drawnLines.sorted { emphasis(of: $0) < emphasis(of: $1) }, id: \.id) { line in
+                        ForEach(Array(RouteCoordinateOps.mapPolylineSegments(line.coordinates).enumerated()), id: \.offset) { _, coordinates in
+                            MapPolyline(coordinates: coordinates)
+                                .stroke(
+                                    line.strokeGradient(shadeBySpeed: shadeRoutesBySpeed, emphasis: emphasis(of: line)),
+                                    style: RouteStrokeStyle.make(for: line)
+                                )
+                        }
                     }
                     if let overlayTint = activeRenderedRoute.recordedOverlayTint {
                         ForEach(Array(RouteCoordinateOps.mapPolylineSegments(activeRenderedRoute.coordinates).enumerated()), id: \.offset) { _, coordinates in
@@ -664,13 +710,23 @@ struct MoveMapDetailView: View {
 
     private var moveControls: some View {
         VStack(alignment: .leading, spacing: 6) {
-                Text(moveRouteTitle)
-                    .font(.system(size: 18, weight: .bold, design: .rounded))
-                // "Automotive, then Walking" for a trip that changed mode with no stop.
-                Text(segment.modeParts.isEmpty
-                     ? segment.transportMode.title
-                     : segment.modeParts.map(\.mode.title).joined(separator: String(localized: ", then ")))
-                    .font(.system(size: 14, weight: .semibold, design: .rounded))
+                if segment.modeParts.count >= 2 {
+                    partPicker
+                }
+                if let focus, let part = focusedTripPart {
+                    Text(TripPartPresentation.title(of: focus, in: segment, parts: segment.modeParts))
+                        .font(.system(size: 18, weight: .bold, design: .rounded))
+                    Text(part.mode.title)
+                        .font(.system(size: 14, weight: .semibold, design: .rounded))
+                } else {
+                    Text(moveRouteTitle)
+                        .font(.system(size: 18, weight: .bold, design: .rounded))
+                    // "Automotive, then Walking" for a trip that changed mode with no stop.
+                    Text(segment.modeParts.isEmpty
+                         ? segment.transportMode.title
+                         : segment.modeParts.map(\.mode.title).joined(separator: String(localized: ", then ")))
+                        .font(.system(size: 14, weight: .semibold, design: .rounded))
+                }
                 if segment.usesHealthWorkoutRoute {
                     Label("Apple Health route", systemImage: "heart.fill")
                         .font(.system(size: 12, weight: .semibold, design: .rounded))
@@ -696,9 +752,20 @@ struct MoveMapDetailView: View {
                         .font(.system(size: 12, weight: .semibold, design: .rounded))
                         .foregroundStyle(activeRenderedRoute.tint)
                 }
-                Text("\(DurationFormatter.text(for: segment.timelineDuration))   \(Measurement(value: max(routeDistance(for: routeCoordinates), 0), unit: UnitLength.meters).formatted(.measurement(width: .abbreviated, usage: .road)))")
-                    .font(.system(size: 13, weight: .semibold, design: .rounded))
-                    .foregroundStyle(Color.primary.opacity(0.75))
+                if let part = focusedTripPart {
+                    Text(TripPartPresentation.details(of: part))
+                        .font(.system(size: 13, weight: .semibold, design: .rounded))
+                        .foregroundStyle(Color.primary.opacity(0.75))
+                    if let tertiary = TripPartPresentation.tertiary(of: part) {
+                        Text(tertiary)
+                            .font(.system(size: 12, weight: .medium, design: .rounded))
+                            .foregroundStyle(.secondary)
+                    }
+                } else {
+                    Text("\(DurationFormatter.text(for: segment.timelineDuration))   \(Measurement(value: max(routeDistance(for: routeCoordinates), 0), unit: UnitLength.meters).formatted(.measurement(width: .abbreviated, usage: .road)))")
+                        .font(.system(size: 13, weight: .semibold, design: .rounded))
+                        .foregroundStyle(Color.primary.opacity(0.75))
+                }
 
                 pathPolicyControls
 
@@ -722,6 +789,23 @@ struct MoveMapDetailView: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .panelSurface()
+    }
+
+    /// Whole trip, or one of its parts: the map, title, numbers, and mode button follow.
+    private var partPicker: some View {
+        Picker(String(localized: "Part"), selection: Binding(
+            get: { focus ?? -1 },
+            set: { newValue in
+                focusedPart = newValue >= 0 ? newValue : nil
+                frameFocus()
+            }
+        )) {
+            Text(String(localized: "Whole trip")).tag(-1)
+            ForEach(Array(segment.modeParts.enumerated()), id: \.offset) { index, part in
+                Text(part.mode.title).tag(index)
+            }
+        }
+        .pickerStyle(.segmented)
     }
 
     @ViewBuilder
@@ -931,7 +1015,15 @@ struct MoveMapDetailView: View {
 
             ForEach(DayTransportBucket.allCases, id: \.self) { bucket in
                 Button {
-                    updateTransportBucket(to: bucket)
+                    if let focus, let actions {
+                        // The part shown changes alone; like modes join, and the trip's
+                        // mode follows the part that covered the most ground.
+                        if bucket.transportMode != displayedMode {
+                            actions.setTransportMode(bucket.transportMode, forPart: focus, of: segment)
+                        }
+                    } else {
+                        updateTransportBucket(to: bucket)
+                    }
                     isShowingTransportPicker = false
                 } label: {
                     HStack(spacing: 10) {
@@ -944,7 +1036,7 @@ struct MoveMapDetailView: View {
 
                         Spacer()
 
-                        if segment.transportMode == bucket.transportMode {
+                        if displayedMode == bucket.transportMode {
                             Image(systemName: "checkmark")
                                 .font(.system(size: 12, weight: .semibold))
                                 .foregroundStyle(bucket.tint)

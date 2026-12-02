@@ -296,7 +296,7 @@ struct TripDetailView: View {
             let moves = day.moves.filter { move in
                 move.startDate < interval.end && move.endDate > interval.start
             }
-            var entries: [TimelineEntry] = visits.map(TimelineEntry.place) + moves.map(TimelineEntry.move)
+            var entries: [TimelineEntry] = visits.map(TimelineEntry.place) + moves.flatMap(TimelineEntry.rows(for:))
             entries.sort { $0.startDate < $1.startDate }
             guard !entries.isEmpty else { return nil }
             return TripDaySection(

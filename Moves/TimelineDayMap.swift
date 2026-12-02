@@ -53,10 +53,15 @@ struct TimelineDayMapContent {
     var latestSampleKey = ""
     /// The moves, in order, for route matching by id.
     var moveIDs: [UUID] = []
+    /// Each part's time, for a trip in parts, by trip and part.
+    var partDurations: [UUID: [TimeInterval]] = [:]
 
+    /// The lines drawn: a trip in parts as one line per part, so a mode filter keeps the
+    /// walk and drops only the ride after it.
     func displayedRoutes(filteredModes: Set<TransportMode>) -> [RenderedRoute] {
-        guard !filteredModes.isEmpty else { return routes }
-        return routes.filter { filteredModes.contains(ActivityBubbleMetrics.chipMode(for: $0.transportMode)) }
+        let lines = routes.flatMap(\.partRoutes)
+        guard !filteredModes.isEmpty else { return lines }
+        return lines.filter { filteredModes.contains(ActivityBubbleMetrics.chipMode(for: $0.transportMode)) }
     }
 
     /// The region that shows the whole day; the snapshot under the map uses the same one.
@@ -84,8 +89,15 @@ struct TimelineDayMapContent {
             PlaceMarker(id: place.id, title: place.timelineTitle, coordinate: place.coordinate)
         }
         content.placeArrivals = Dictionary(places.map { ($0.id, $0.arrivalDate) }, uniquingKeysWith: { first, _ in first })
-        let sortedMoves = dayTimeline.moves.sorted { $0.timelineStartDate < $1.timelineStartDate }
+        let sortedMoves = dayTimeline.storylineMoves.sorted { $0.timelineStartDate < $1.timelineStartDate }
         content.moveDurations = Dictionary(sortedMoves.map { ($0.id, $0.timelineDuration) }, uniquingKeysWith: { first, _ in first })
+        content.partDurations = Dictionary(
+            sortedMoves.compactMap { move in
+                let parts = move.modeParts
+                return parts.isEmpty ? nil : (move.id, parts.map(\.duration))
+            },
+            uniquingKeysWith: { first, _ in first }
+        )
         content.moveIDs = sortedMoves.map(\.id)
         content.placeKey = places.map { place in
             let arrival = Int(place.arrivalDate.timeIntervalSince1970.rounded())
@@ -120,7 +132,7 @@ struct TimelineDayMapContent {
     }
 
     private static func mapPlaces(for dayTimeline: DayTimeline) -> [VisitPlace] {
-        let routePlaces = dayTimeline.moves.flatMap { move in
+        let routePlaces = dayTimeline.storylineMoves.flatMap { move in
             [move.startPlace, move.endPlace].compactMap { $0 }
         }
         var placesByID: [UUID: VisitPlace] = [:]
@@ -131,7 +143,7 @@ struct TimelineDayMapContent {
     }
 
     static func routeRefreshKey(for dayTimeline: DayTimeline) -> String {
-        dayTimeline.moves
+        dayTimeline.storylineMoves
             .sorted { $0.timelineStartDate < $1.timelineStartDate }
             .map { move in
                 let start = Int(move.timelineStartDate.timeIntervalSince1970.rounded())
@@ -299,8 +311,11 @@ final class TimelineDayMapModel {
         if case .place(let id) = selection, !content.placeMarkers.contains(where: { $0.id == id }) {
             selection = nil
         }
-        if case .move(let id) = selection, !content.moveIDs.contains(id) {
+        if let id = selection?.moveID, !content.moveIDs.contains(id) {
             selection = nil
+        }
+        if case .movePart(let id, let index) = selection, (content.partDurations[id]?.count ?? 0) <= index {
+            selection = .move(id)
         }
         if !hasMovedCamera { fitCamera() }
         matchRoutes()
@@ -369,6 +384,8 @@ final class TimelineDayMapModel {
             coordinates = content.placeMarkers.first { $0.id == id }.map { [$0.coordinate] } ?? []
         case .move(let id):
             coordinates = content.routes.first { $0.id == id.uuidString }?.coordinates ?? []
+        case .movePart:
+            coordinates = content.displayedRoutes(filteredModes: []).filter(selection.selects).flatMap(\.coordinates)
         case .liveRoute:
             coordinates = liveRoute?.coordinates ?? []
         case .sample:
@@ -817,10 +834,7 @@ private final class TimelineDayMapCoordinator: NSObject, MKMapViewDelegate, UIGe
         var lines: [MKOverlay] = []
         var recorded: [MKOverlay] = []
         for route in routes {
-            let isSelected: Bool = {
-                guard case .move(let id) = state.selection else { return false }
-                return route.id == id.uuidString
-            }()
+            let isSelected = state.selection?.selects(route) ?? false
             let emphasis = state.selection != nil && !isSelected ? 0.28 : 1.0
             let width = isSelected ? route.lineWidth + 4 : route.lineWidth
             let dash = RouteStrokeStyle.make(for: route, lineWidth: width).dash
@@ -989,19 +1003,20 @@ private final class TimelineDayMapCoordinator: NSObject, MKMapViewDelegate, UIGe
             let markerPoint = mapView.convert(annotation.coordinate, toPointTo: mapView)
             if hypot(markerPoint.x - point.x, markerPoint.y - point.y) < 16 { return }
         }
-        var best: (id: String, distance: CGFloat)?
+        var best: (route: RenderedRoute, distance: CGFloat)?
         for route in displayedRoutes where route.coordinates.count > 1 {
             let points = route.coordinates.map { mapView.convert($0, toPointTo: mapView) }
             for (start, end) in zip(points, points.dropFirst()) {
                 let distance = Self.distance(from: point, toSegment: start, end)
                 if distance < 22, distance < (best?.distance ?? .greatestFiniteMagnitude) {
-                    best = (route.id, distance)
+                    best = (route, distance)
                 }
             }
         }
-        guard let best, let id = UUID(uuidString: best.id) else { return }
+        guard let best, let id = UUID(uuidString: best.route.moveID) else { return }
+        // A tap on one part of a trip in parts selects that part, as its row does.
         withAnimation(.easeInOut(duration: 0.2)) {
-            model.select(.move(id))
+            model.select(best.route.partIndex.map { .movePart(id, $0) } ?? .move(id))
         }
     }
 
@@ -1040,6 +1055,11 @@ private struct TimelineDayMapCalloutOverlay: View {
             guard let route = content.routes.first(where: { $0.id == id.uuidString }) else { return nil }
             let subtitle = content.moveDurations[id].map { DurationFormatter.text(for: $0) } ?? route.transportMode.title
             return (route.transportMode.title, subtitle, route.tint)
+        case .movePart(let id, let index):
+            guard let part = content.displayedRoutes(filteredModes: []).first(where: { $0.moveID == id.uuidString && $0.partIndex == index }),
+                  let duration = content.partDurations[id].flatMap({ $0.indices.contains(index) ? $0[index] : nil })
+            else { return nil }
+            return (part.transportMode.title, DurationFormatter.text(for: duration), part.tint)
         case .liveRoute:
             let _ = model.liveVersion
             guard let live = model.liveRoute else { return nil }

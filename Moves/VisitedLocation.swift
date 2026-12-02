@@ -361,6 +361,30 @@ extension DayTimeline {
         PlaceClock.foreignAbbreviation(of: placeTimeZone, at: dayStart.addingTimeInterval(12 * 3600))
     }
 
+    /// Trips filed on an earlier day that were still under way when this day began, such
+    /// as a walk that ran past midnight. Totals still count them on the day they set off;
+    /// this day shows and draws them so the trip reads whole from either day. Found
+    /// through the stays they end on this day, so it costs no fetch.
+    var carriedOverMoves: [MoveSegment] {
+        let start = dayStart
+        let ownID = persistentModelID
+        var seen = Set<UUID>()
+        return places
+            .flatMap(\.incomingMoves)
+            .filter { move in
+                guard move.startDate < start, move.endDate > start,
+                      let day = move.dayTimeline, day.persistentModelID != ownID
+                else { return false }
+                return seen.insert(move.id).inserted
+            }
+            .sorted { $0.startDate < $1.startDate }
+    }
+
+    /// The trips this day's storyline and map show: carried over ones first, then its own.
+    var storylineMoves: [MoveSegment] {
+        carriedOverMoves + moves
+    }
+
     /// The last known place from an earlier day, used when nothing was recorded on this day
     /// (for example when the user never left home) so the day still shows where they were.
     var carriedOverPlace: VisitPlace? {

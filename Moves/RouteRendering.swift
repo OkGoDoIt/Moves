@@ -57,6 +57,8 @@ struct RenderedRoute: Identifiable {
     let origin: TimelineItemOrigin
     /// For a trip in parts: where along the line (0…1) each part ends, and its mode.
     let modeSpans: [RouteModeSpan]
+    /// Which part of a trip in parts this line draws (see `partRoutes`); nil for a whole trip.
+    let partIndex: Int?
 
     init(
         id: String,
@@ -67,9 +69,11 @@ struct RenderedRoute: Identifiable {
         speedFractions: [Float]? = nil,
         confidence: RouteMatchConfidence = .unknown,
         origin: TimelineItemOrigin = .sensor,
-        modeSpans: [RouteModeSpan] = []
+        modeSpans: [RouteModeSpan] = [],
+        partIndex: Int? = nil
     ) {
         self.modeSpans = modeSpans
+        self.partIndex = partIndex
         self.id = id
         self.coordinates = coordinates
         self.usesHighAccuracyRouteTracking = usesHighAccuracyRouteTracking
@@ -210,6 +214,54 @@ struct RouteModeSpan: Equatable {
             covered += max(part.distanceMeters, 0)
             return RouteModeSpan(end: index == parts.count - 1 ? 1 : covered / total, mode: part.mode)
         }
+    }
+}
+
+extension RenderedRoute {
+    /// The trip this line belongs to: its own id, or the trip's for one part of it.
+    var moveID: String { partIndex == nil ? id : String(id.prefix { $0 != "#" }) }
+
+    /// One line per part for a trip in parts, each in its part's mode, meeting where the
+    /// mode changed; the route itself for a trip in one mode. A mode filter or a selected
+    /// part then draws the walk without the ride.
+    var partRoutes: [RenderedRoute] {
+        guard modeSpans.count >= 2, coordinates.count >= 2 else { return [self] }
+        var cumulative: [Double] = [0]
+        cumulative.reserveCapacity(coordinates.count)
+        for index in 1..<coordinates.count {
+            let step = CLLocation(latitude: coordinates[index - 1].latitude, longitude: coordinates[index - 1].longitude)
+                .distance(from: CLLocation(latitude: coordinates[index].latitude, longitude: coordinates[index].longitude))
+            cumulative.append(cumulative[index - 1] + step)
+        }
+        guard let total = cumulative.last, total > 0 else { return [self] }
+        let fractions = speedFractions?.count == coordinates.count ? speedFractions : nil
+        var pieces: [RenderedRoute] = []
+        var startIndex = 0
+        for (partIndex, span) in modeSpans.enumerated() {
+            let isLast = partIndex == modeSpans.count - 1
+            let target = span.end * total
+            var endIndex = isLast
+                ? coordinates.count - 1
+                : (cumulative.firstIndex { $0 >= target } ?? coordinates.count - 1)
+            // Each part keeps at least one step of the line, and the boundary vertex is
+            // shared so the parts meet.
+            endIndex = min(max(endIndex, startIndex + 1), coordinates.count - 1)
+            if startIndex < endIndex {
+                pieces.append(RenderedRoute(
+                    id: "\(id)#\(partIndex)",
+                    coordinates: Array(coordinates[startIndex...endIndex]),
+                    usesHighAccuracyRouteTracking: usesHighAccuracyRouteTracking,
+                    usesHealthWorkoutRoute: usesHealthWorkoutRoute,
+                    transportMode: span.mode,
+                    speedFractions: fractions.map { Array($0[startIndex...endIndex]) },
+                    confidence: confidence,
+                    origin: origin,
+                    partIndex: partIndex
+                ))
+            }
+            startIndex = endIndex
+        }
+        return pieces.isEmpty ? [self] : pieces
     }
 }
 

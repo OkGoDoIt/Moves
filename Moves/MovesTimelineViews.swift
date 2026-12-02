@@ -48,8 +48,31 @@ struct MapLocationDot: View {
 enum TimelineMapSelection: Equatable {
     case place(UUID)
     case move(UUID)
+    /// One part of a trip in parts: the walk, without the ride after it.
+    case movePart(UUID, Int)
     case liveRoute(String)
     case sample(String)
+
+    /// The trip this selects, whole or one of its parts.
+    var moveID: UUID? {
+        switch self {
+        case .move(let id), .movePart(let id, _): return id
+        case .place, .liveRoute, .sample: return nil
+        }
+    }
+
+    /// Whether a drawn line belongs to what is selected: every part of a selected trip,
+    /// or just the one selected part.
+    func selects(_ route: RenderedRoute) -> Bool {
+        switch self {
+        case .move(let id):
+            return route.moveID == id.uuidString
+        case .movePart(let id, let index):
+            return route.moveID == id.uuidString && (route.partIndex == index || route.partIndex == nil)
+        case .place, .liveRoute, .sample:
+            return false
+        }
+    }
 }
 
 struct DayTimelinePage: View {
@@ -295,7 +318,9 @@ struct DayTimelinePageContent: View {
 
     private static func makePresentationCache(for dayTimeline: DayTimeline) -> DayTimelinePresentationCache {
         let places = dayTimeline.places.map(TimelineEntry.place)
-        let moves = dayTimeline.moves.map(TimelineEntry.move)
+        // A trip still under way at midnight opens the next day too, so it reads whole
+        // from either day. It names where it set off, so it needs no "Start at" row.
+        let moves = dayTimeline.storylineMoves.map(TimelineEntry.move)
         let samples = dayTimeline.samples.sorted(by: { $0.timestamp < $1.timestamp })
         var entries = (places + moves).sorted { $0.startDate < $1.startDate }
         let repeats = TimelineRepeatedStays.fold(&entries)
@@ -326,6 +351,12 @@ struct DayTimelinePageContent: View {
 
         if entries.isEmpty, let carriedOverPlace = dayTimeline.carriedOverPlace {
             entries.append(.start(place: carriedOverPlace, timestamp: dayTimeline.dayStart))
+        }
+
+        // A trip that changed mode with no stop between is a row per part.
+        entries = entries.flatMap { entry -> [TimelineEntry] in
+            guard case .move(let move) = entry else { return [entry] }
+            return TimelineEntry.rows(for: move)
         }
 
         return DayTimelinePresentationCache(
@@ -373,7 +404,8 @@ struct DayTimelinePageContent: View {
     }
 
     private var transportSummaryRefreshKey: String {
-        dayTimeline.moves
+        // Includes a trip carried over from the night before, whose row this day shows.
+        dayTimeline.storylineMoves
             .sorted { $0.id.uuidString < $1.id.uuidString }
             .map { move in
                 let start = move.timelineStartDate.timeIntervalSinceReferenceDate
@@ -460,6 +492,7 @@ struct DayTimelinePageContent: View {
         }
         .environment(\.timelineFollowedTripStart, followedTripStart)
         .environment(\.timelineRepeatedStays, presentationCache.repeatedStays)
+        .environment(\.timelineDayStart, dayTimeline.dayStart)
         .onChange(of: dayTimeline.dayKey) { _, _ in
             rebuildPresentationCache()
             filteredModes = []
@@ -764,6 +797,16 @@ struct DayTimelinePageContent: View {
             .buttonStyle(.plain)
             .timelineMoveActions(segment)
 
+        case .movePart(let segment, let index):
+            NavigationLink {
+                MoveMapDetailView(segment: segment, focusedPart: index)
+                    .timelineClock(segment.placeTimeZone)
+            } label: {
+                row
+            }
+            .buttonStyle(.plain)
+            .timelineMoveActions(segment)
+
         case .hiddenStops(let cluster):
             if cluster.places.count == 1, let visit = cluster.places.first {
                 row
@@ -794,6 +837,16 @@ struct DayTimelinePageContent: View {
         case .move(let move):
             NavigationLink {
                 MoveMapDetailView(segment: move)
+                    .timelineClock(move.placeTimeZone)
+            } label: {
+                detailChevron
+            }
+            .buttonStyle(.plain)
+            .navigationLinkIndicatorVisibility(.hidden)
+
+        case .movePart(let move, let index):
+            NavigationLink {
+                MoveMapDetailView(segment: move, focusedPart: index)
                     .timelineClock(move.placeTimeZone)
             } label: {
                 detailChevron
@@ -854,8 +907,18 @@ struct DayTimelinePageContent: View {
             }
         }
 
-        setMapSelection(target.mapSelection)
-        highlightedEntryID = target.entryID
+        // A trip in parts has a row per part: the one under way at that moment.
+        let partRows = timelineEntries.filter { entry in
+            guard case .movePart(let move, _) = entry else { return false }
+            return move.id == target.moveID
+        }
+        if let row = partRows.last(where: { $0.startDate <= moment }) ?? partRows.first {
+            setMapSelection(row.mapSelection)
+            highlightedEntryID = row.id
+        } else {
+            setMapSelection(target.mapSelection)
+            highlightedEntryID = target.entryID
+        }
         rootController.requestedJumpMoment = nil
     }
 
@@ -1375,7 +1438,7 @@ private extension View {
         switch entry {
         case .place(let visit):
             timelinePlaceActions(visit)
-        case .move(let move):
+        case .move(let move), .movePart(let move, _):
             timelineMoveActions(move)
         case .hiddenStops(let cluster):
             if cluster.places.count == 1, let visit = cluster.places.first {
@@ -1501,25 +1564,21 @@ struct StorylineRow: View {
 
     @ViewBuilder
     private var standardRow: some View {
-        if case .move(let segment) = entry, case let parts = segment.modeParts, parts.count >= 2 {
+        if case .movePart(let segment, let index) = entry, case let parts = segment.modeParts, parts.indices.contains(index) {
             // A trip that changed mode with no stop reads as one row per part.
-            VStack(spacing: 0) {
-                ForEach(parts.indices, id: \.self) { index in
-                    HStack(alignment: .top, spacing: 0) {
-                        StorylineTimeColumn(date: index == 0 ? entry.startDate : parts[index].start)
-                        StorylineRail(
-                            tint: MovesPalette.transport(parts[index].mode),
-                            iconName: parts[index].mode.symbolName,
-                            isFirst: isFirst && index == 0,
-                            isLast: isLast && index == parts.count - 1,
-                            showsHealthBadge: false,
-                            showsEstimatedGlyph: false
-                        )
-                        StorylineTripPartBody(move: segment, parts: parts, index: index)
-                    }
-                    .padding(.vertical, 2)
-                }
+            HStack(alignment: .top, spacing: 0) {
+                StorylineTimeColumn(date: entry.startDate)
+                StorylineRail(
+                    tint: MovesPalette.transport(parts[index].mode),
+                    iconName: parts[index].mode.symbolName,
+                    isFirst: isFirst,
+                    isLast: isLast,
+                    showsHealthBadge: false,
+                    showsEstimatedGlyph: false
+                )
+                StorylineTripPartBody(move: segment, parts: parts, index: index)
             }
+            .padding(.vertical, 2)
         } else {
             singleRow
         }
@@ -1676,13 +1735,31 @@ private struct StorylineTimeColumn: View {
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)
             }
+
+            // A trip carried over from the night before starts on that day: "Tue".
+            if let earlierDay = earlierDayText {
+                Text(earlierDay)
+                    .font(.system(size: 10, weight: .semibold, design: .rounded).width(.condensed))
+                    .foregroundStyle(.tertiary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+            }
         }
         .foregroundStyle(isCompact ? Color.secondary.opacity(0.8) : Color.secondary)
         .frame(width: columnWidth, alignment: .trailing)
         .padding(.trailing, 4)
         .padding(.top, isCompact ? 0 : 6)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(Text(date, format: spoken))
+        .accessibilityLabel(earlierDayText.map { Text("\($0) \(date.formatted(spoken))") } ?? Text(date, format: spoken))
+    }
+
+    @Environment(\.timelineDayStart) private var dayStart
+
+    private var earlierDayText: String? {
+        guard !isCompact, let dayStart, date < dayStart else { return nil }
+        var style = Date.FormatStyle.dateTime.weekday(.abbreviated)
+        style.timeZone = timeZone
+        return date.formatted(style)
     }
 }
 
@@ -2020,6 +2097,8 @@ extension EnvironmentValues {
     @Entry var timelineFollowedTripStart: Date? = nil
     /// Rows that stand for several back-to-back stays at one place.
     @Entry var timelineRepeatedStays: [UUID: TimelineRepeatedStay] = [:]
+    /// When the shown day began, so a trip carried over from the night before can say so.
+    @Entry var timelineDayStart: Date? = nil
 }
 
 /// When a stay still goes by a street address or coordinates.
@@ -2065,10 +2144,27 @@ struct NameThisPlaceChip: View {
 enum TimelineEntry: Identifiable {
     case place(VisitPlace)
     case move(MoveSegment)
+    /// One part of a trip that changed mode with no stop between: its own row, opening
+    /// the trip on that part.
+    case movePart(MoveSegment, index: Int)
     case liveRoute(LiveRouteTrackingSnapshot)
     case start(place: VisitPlace, timestamp: Date)
     case sample(location: LocationSample, sampleCount: Int, resolvedName: String?)
     case hiddenStops(HiddenStopsCluster)
+
+    /// A trip as storyline rows: one per part for a trip in parts, else the trip.
+    static func rows(for move: MoveSegment) -> [TimelineEntry] {
+        let count = move.modeParts.count
+        guard count >= 2 else { return [.move(move)] }
+        return (0..<count).map { .movePart(move, index: $0) }
+    }
+
+    /// The part a part row shows, read fresh from its trip.
+    var tripPart: TripModePart? {
+        guard case .movePart(let segment, let index) = self else { return nil }
+        let parts = segment.modeParts
+        return parts.indices.contains(index) ? parts[index] : nil
+    }
 
     var id: String {
         switch self {
@@ -2076,6 +2172,8 @@ enum TimelineEntry: Identifiable {
             return "place-\(place.id.uuidString)"
         case .move(let segment):
             return "move-\(segment.id.uuidString)"
+        case .movePart(let segment, let index):
+            return "move-\(segment.id.uuidString)-part-\(index)"
         case .liveRoute(let snapshot):
             // Stable while fixes arrive, so the row and its selection survive each one.
             return "live-\(Int(snapshot.startDate.timeIntervalSince1970))"
@@ -2092,7 +2190,7 @@ enum TimelineEntry: Identifiable {
         switch self {
         case .place(let place):
             return place.appearsAsShortStop ? .shortStop : .place
-        case .move: return .move
+        case .move, .movePart: return .move
         case .hiddenStops: return .hiddenStops
         case .start: return .carryOver
         case .liveRoute: return .live
@@ -2103,7 +2201,7 @@ enum TimelineEntry: Identifiable {
     /// Whether tapping the row opens a detail screen. Only those rows show a chevron.
     var hasDetailScreen: Bool {
         switch self {
-        case .place, .move:
+        case .place, .move, .movePart:
             return true
         case .hiddenStops, .liveRoute, .start, .sample:
             return false
@@ -2116,6 +2214,8 @@ enum TimelineEntry: Identifiable {
             return .place(place.id)
         case .move(let segment):
             return .move(segment.id)
+        case .movePart(let segment, let index):
+            return .movePart(segment.id, index)
         case .liveRoute(let snapshot):
             return .liveRoute("live-\(Int(snapshot.startDate.timeIntervalSince1970))")
         case .start(let place, _):
@@ -2136,6 +2236,9 @@ enum TimelineEntry: Identifiable {
             return place.arrivalDate
         case .move(let segment):
             return segment.timelineStartDate
+        case .movePart(let segment, let index):
+            // The first part starts when the trip does, after its stay; later ones at the switch.
+            return index == 0 ? segment.timelineStartDate : (tripPart?.start ?? segment.timelineStartDate)
         case .liveRoute(let snapshot):
             return snapshot.startDate
         case .start(_, let timestamp):
@@ -2151,8 +2254,8 @@ enum TimelineEntry: Identifiable {
         switch self {
         case .place(let place):
             return Self.timeString(from: place.arrivalDate)
-        case .move(let segment):
-            return Self.timeString(from: segment.timelineStartDate)
+        case .move, .movePart:
+            return Self.timeString(from: startDate)
         case .liveRoute(let snapshot):
             return Self.timeString(from: snapshot.startDate)
         case .start(_, let timestamp):
@@ -2170,6 +2273,8 @@ enum TimelineEntry: Identifiable {
             return place.origin == .photoInferred ? "camera.fill" : "mappin.circle.fill"
         case .move(let segment):
             return segment.transportMode.symbolName
+        case .movePart(let segment, _):
+            return (tripPart?.mode ?? segment.transportMode).symbolName
         case .liveRoute(let snapshot):
             return TimelineLiveTrip.iconName(for: snapshot)
         case .start:
@@ -2187,6 +2292,8 @@ enum TimelineEntry: Identifiable {
             return MovesPalette.place
         case .move(let segment):
             return segment.routeDisplayTint
+        case .movePart(let segment, _):
+            return MovesPalette.transport(tripPart?.mode ?? segment.transportMode)
         case .liveRoute(let snapshot):
             return TimelineLiveTrip.tint(for: snapshot)
         case .start:
@@ -2242,6 +2349,10 @@ enum TimelineEntry: Identifiable {
             return place.timelineTitle
         case .move(let segment):
             return segment.timelineTitle
+        case .movePart(let segment, let index):
+            let parts = segment.modeParts
+            guard parts.indices.contains(index) else { return segment.timelineTitle }
+            return TripPartPresentation.title(of: index, in: segment, parts: parts)
         case .liveRoute(let snapshot):
             return snapshot.isFollowedTrip
                 ? String(localized: "Trip in progress")
@@ -2296,6 +2407,9 @@ enum TimelineEntry: Identifiable {
 
         case .move(let segment):
             return "\(segment.transportMode.title)   \(moveDetailsText)"
+        case .movePart(let segment, _):
+            guard let part = tripPart else { return segment.transportMode.title }
+            return "\(part.mode.title)   \(TripPartPresentation.details(of: part))"
         case .liveRoute(let snapshot):
             let duration = DurationFormatter.text(for: snapshot.duration)
             let distance = Measurement(value: max(snapshot.distanceMeters, 0), unit: UnitLength.meters)
@@ -2355,6 +2469,8 @@ enum TimelineEntry: Identifiable {
             }
 
             return details.isEmpty ? nil : details.joined(separator: "   ")
+        case .movePart:
+            return tripPart.flatMap(TripPartPresentation.tertiary(of:))
         case .liveRoute(let snapshot):
             if snapshot.isFollowedTrip { return nil }
             if snapshot.sampleCount == 0 {
