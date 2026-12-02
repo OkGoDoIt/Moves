@@ -244,7 +244,7 @@ struct MovesRootView: View {
             }
         }
         .sheet(isPresented: $isShowingPhotoImport) {
-            PhotoHistoryImportSheet(firstRecordedDayStart: earliestDays.first?.dayStart)
+            PhotoHistoryImportSheet()
         }
         .sheet(isPresented: $isShowingHealthImport) {
             NavigationStack {

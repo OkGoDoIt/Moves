@@ -64,11 +64,9 @@ struct MapSettingsPage: View {
 // MARK: - Photos
 
 struct PhotosSettingsPage: View {
-    let firstRecordedDayStart: Date?
-
     var body: some View {
         SettingsScrollPage("Photos") {
-            PhotosSettingsCard(firstRecordedDayStart: firstRecordedDayStart)
+            PhotosSettingsCard()
         }
     }
 }

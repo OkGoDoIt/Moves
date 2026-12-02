@@ -88,6 +88,49 @@ final class StoreResilienceTests: XCTestCase {
         XCTAssertFalse(try verification.fetch(FetchDescriptor<ShareMapAggregate>()).isEmpty)
     }
 
+    /// Opening the app refreshes only the current month and year, from that year's rows
+    /// (build 82 read twelve years on every open). What it stores must match the full
+    /// sweep exactly, or the two would keep rebuilding each other's work.
+    func testRecentMapCacheRefreshMatchesTheFullSweep() async throws {
+        let directory = try makeTemporaryDirectory()
+        let container = try makeContainer(storeURL: directory.appendingPathComponent("default.store"))
+        let context = ModelContext(container)
+        let repository = SwiftDataTimelineRepository(modelContext: context)
+        let calendar = Calendar.current
+        let now = try XCTUnwrap(calendar.date(from: DateComponents(year: 2026, month: 6, day: 15, hour: 12)))
+        // From the spring of last year to yesterday, with the turn of the year in between.
+        let first = calendar.startOfDay(for: now.addingTimeInterval(-400 * 24 * 60 * 60))
+        for dayIndex in Array(stride(from: 0, to: 400, by: 9)) + [399] {
+            try seedDay(at: first.addingTimeInterval(Double(dayIndex) * 24 * 60 * 60), repository: repository, context: context)
+        }
+        try context.save()
+
+        func stored() throws -> [String: (signature: String, generatedAt: Date)] {
+            let rows = try ModelContext(container).fetch(FetchDescriptor<ShareMapAggregate>())
+            return Dictionary(rows.map { ($0.periodKey, ($0.sourceSignature, $0.generatedAt)) }, uniquingKeysWith: { a, _ in a })
+        }
+
+        await ShareMapAggregateBuilder.refreshAll(in: container)
+        let full = try stored()
+        let monthKey = try XCTUnwrap(ShareMapAggregateStore.periodKey(for: .month, date: now))
+        let yearKey = try XCTUnwrap(ShareMapAggregateStore.periodKey(for: .year, date: now))
+        let fullMonth = try XCTUnwrap(full[monthKey])
+        let fullYear = try XCTUnwrap(full[yearKey])
+
+        // This month's cache goes missing; this year's stays as the full sweep left it.
+        let cleanup = ModelContext(container)
+        for row in try cleanup.fetch(FetchDescriptor<ShareMapAggregate>(predicate: #Predicate { $0.periodKey == monthKey })) {
+            cleanup.delete(row)
+        }
+        try cleanup.save()
+
+        await ShareMapAggregateBuilder.refreshRecentPeriods(in: container, now: now)
+        let recent = try stored()
+        XCTAssertEqual(recent[monthKey]?.signature, fullMonth.signature, "rebuilt from the same rows")
+        XCTAssertEqual(recent[yearKey]?.generatedAt, fullYear.generatedAt, "the year matched and was left alone")
+        XCTAssertEqual(Set(recent.keys), Set(full.keys), "no other period was touched")
+    }
+
     /// Opens a copy of a real phone's store under the current schema. Skipped when
     /// no backup is present; the backup is private and stays out of the repository.
     func testRealStoreOpensAndKeepsEveryRow() async throws {

@@ -661,6 +661,27 @@ final class PhotoHistoryImporterTests: XCTestCase {
         XCTAssertEqual(Set(selection.handled.keys), ["seen", "vague", "abroad", "mine"])
     }
 
+    /// Build 82 looked at three days of photos about five times an hour all night, from
+    /// location batches, and found something 9 times in 521 looks.
+    func testRecentPhotoLookRunsOnlyWhenItCanFindSomethingNew() {
+        let before = Data("token-1".utf8), after = Data("token-2".utf8)
+        var gate = PhotoRecentPassGate()
+        XCTAssertTrue(gate.shouldLook(trigger: .newFixes, token: before), "the first look of a launch always runs")
+
+        gate.recordLook(token: before, photosWaitingForFixes: false)
+        XCTAssertFalse(gate.shouldLook(trigger: .newFixes, token: before), "new fixes, same library")
+        XCTAssertFalse(gate.shouldLook(trigger: .library, token: before), "opening the app, same library")
+        XCTAssertTrue(gate.shouldLook(trigger: .library, token: after), "the library changed")
+        XCTAssertTrue(gate.shouldLook(trigger: .newFixes, token: after))
+        XCTAssertTrue(gate.shouldLook(trigger: .access, token: before), "access was just granted")
+        XCTAssertTrue(gate.shouldLook(trigger: .newFixes, token: nil), "PhotoKit could not say")
+
+        // A camera photo with no fix after it yet is decided once the phone's next fix arrives.
+        gate.recordLook(token: before, photosWaitingForFixes: true)
+        XCTAssertTrue(gate.shouldLook(trigger: .newFixes, token: before))
+        XCTAssertFalse(gate.shouldLook(trigger: .library, token: before))
+    }
+
     // MARK: - Whose phone took it
 
     func testLedgerSeparatesTwoPhonesByTheirFileCounters() {

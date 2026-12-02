@@ -8,8 +8,6 @@ struct PhotosSettingsCard: View {
     @AppStorage(PhotoLibrarySettings.showOnVisitsKey) private var showOnVisits = true
     @AppStorage(PhotoLibrarySettings.usesCameraPhotosAsFixesKey) private var usesCameraPhotos = true
 
-    let firstRecordedDayStart: Date?
-
     var body: some View {
         SettingsCard(title: "Photos") {
             Toggle("Show photos on visits", isOn: $showOnVisits)
@@ -405,8 +403,6 @@ struct PhotoHistoryProgressSummary: View {
 struct PhotoHistoryImportSheet: View {
     @Environment(\.dismiss) private var dismiss
     @EnvironmentObject private var photoLibrary: PhotoLibraryController
-
-    let firstRecordedDayStart: Date?
 
     var body: some View {
         NavigationStack {

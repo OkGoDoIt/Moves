@@ -259,14 +259,30 @@ enum ShareMapAggregateBuilder {
         var moves: [ShareMapAggregateStore.SourceRow]
         var places: [ShareMapAggregateStore.SourceRow]
 
-        init(in context: ModelContext) throws {
+        /// A row is grouped by the day it is filed on, which can sit a day off its start
+        /// on the phone's clock; a week of margin keeps every row of `interval` in.
+        static let filingMargin: TimeInterval = 7 * 24 * 60 * 60
+
+        /// - Parameter interval: Only trips starting and stays arriving around it; nil
+        ///   reads the whole history. Callers still group rows by the day they are filed on.
+        init(in context: ModelContext, around interval: DateInterval? = nil) throws {
             var moveFetch = FetchDescriptor<MoveSegment>.live()
+            var placeFetch = FetchDescriptor<VisitPlace>.live()
+            if let interval {
+                let start = interval.start.addingTimeInterval(-Self.filingMargin)
+                let end = interval.end.addingTimeInterval(Self.filingMargin)
+                moveFetch.predicate = #Predicate {
+                    $0.dayTimeline != nil && $0.startDate >= start && $0.startDate < end
+                }
+                placeFetch.predicate = #Predicate {
+                    $0.dayTimeline != nil && $0.arrivalDate >= start && $0.arrivalDate < end
+                }
+            }
             moveFetch.relationshipKeyPathsForPrefetching = [\.dayTimeline]
             moves = try context.fetch(moveFetch).compactMap { move in
                 // Months and years group days by their own date on the phone's calendar.
                 move.dayTimeline.map { ShareMapAggregateStore.moveRow(move, dayStart: $0.calendarDate()) }
             }
-            var placeFetch = FetchDescriptor<VisitPlace>.live()
             placeFetch.relationshipKeyPathsForPrefetching = [\.dayTimeline]
             places = try context.fetch(placeFetch).compactMap { place in
                 place.dayTimeline.map { ShareMapAggregateStore.placeRow(place, dayStart: $0.calendarDate()) }
@@ -304,6 +320,54 @@ enum ShareMapAggregateBuilder {
         await withTaskCancellationHandler(operation: { await work.value }, onCancel: { work.cancel() })
     }
 
+    /// Least time between two foreground refreshes of the current month and year.
+    static let recentRefreshInterval: TimeInterval = 30 * 60
+    @MainActor private static var lastRecentRefreshAt: Date?
+
+    /// Brings the current month and year up to date, at most every half hour.
+    ///
+    /// Opening the app used to refresh every period of the whole history: build 82 read
+    /// twelve years of trips and stays and rebuilt this year's 1,157 tracks on every open,
+    /// 9.7 s on average. Only the newest periods change from day to day. The background task
+    /// still checks everything (`refreshAll`), and the Map and Share screens rebuild a stale
+    /// period they open.
+    @MainActor
+    static func refreshRecent(in modelContainer: ModelContainer, now: Date = .now) async {
+        if let last = lastRecentRefreshAt, now.timeIntervalSince(last) < recentRefreshInterval, now >= last {
+            return
+        }
+        lastRecentRefreshAt = now
+        await TimelineSchemaUpgrader.waitUntilFinished()
+        await refreshRecentPeriods(in: modelContainer, now: now)
+    }
+
+    /// The current month and year, from that year's trips and stays only.
+    static func refreshRecentPeriods(in modelContainer: ModelContainer, now: Date = .now) async {
+        let work = Task.detached(priority: .utility) {
+            do {
+                guard let year = MovesSharePeriod.year.dateInterval(containing: now) else { return }
+                let context = ModelContext(modelContainer)
+                let source = try Source(in: context, around: year)
+                for period in [MovesSharePeriod.month, .year] {
+                    try Task.checkCancellation()
+                    let periodStart = period.start(for: now)
+                    try rebuildIfNeeded(
+                        moves: source.moves.filter { period.contains($0.dayStart, periodStart: periodStart) },
+                        places: source.places.filter { period.contains($0.dayStart, periodStart: periodStart) },
+                        period: period,
+                        periodStart: periodStart,
+                        in: context
+                    )
+                }
+            } catch is CancellationError {
+                return
+            } catch {
+                log.error("Could not refresh recent map aggregates: \(error.localizedDescription, privacy: .public)")
+            }
+        }
+        await withTaskCancellationHandler(operation: { await work.value }, onCancel: { work.cancel() })
+    }
+
     static func refresh(
         period: MovesSharePeriod,
         periodStart: Date,
@@ -314,7 +378,7 @@ enum ShareMapAggregateBuilder {
             do {
                 try Task.checkCancellation()
                 let context = ModelContext(modelContainer)
-                let source = try Source(in: context)
+                let source = try Source(in: context, around: period.dateInterval(containing: periodStart))
                 try rebuildIfNeeded(
                     moves: source.moves.filter { period.contains($0.dayStart, periodStart: periodStart) },
                     places: source.places.filter { period.contains($0.dayStart, periodStart: periodStart) },

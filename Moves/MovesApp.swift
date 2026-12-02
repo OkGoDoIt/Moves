@@ -346,7 +346,7 @@ private struct MovesRunningContent: View {
                 healthTimelineSync.sceneBecameActive()
                 Task(priority: .utility) {
                     await LaunchLog.measure("Active: map aggregates") {
-                        await ShareMapAggregateBuilder.refreshAll(in: sharedModelContainer)
+                        await ShareMapAggregateBuilder.refreshRecent(in: sharedModelContainer)
                     }
                 }
                 Task(priority: .utility) {

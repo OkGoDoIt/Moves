@@ -95,6 +95,44 @@ struct PhotoFixStatus: Equatable, Sendable {
     }
 }
 
+/// Decides whether a look at recent photos can find anything new.
+///
+/// A look reads days of photos, works out which phone took them, reads the phone's fixes
+/// around them, and re-attaches photos to stays. Build 82 did that about five times an hour
+/// all night, from location batches, and found something 9 times in 521 looks. Two things
+/// can change its result: the library itself (PhotoKit's persistent change token moves) and,
+/// for a photo still waiting for the phone's own fixes around it, new fixes.
+struct PhotoRecentPassGate: Equatable {
+    enum Trigger: Equatable {
+        /// PhotoKit reported a change, or Moves became active.
+        case library
+        /// The phone stored new location fixes.
+        case newFixes
+        /// Access was just granted: always look.
+        case access
+    }
+
+    /// The library's change token at the last finished look; nil before the first.
+    private(set) var lastToken: Data?
+    private(set) var hasLooked = false
+    /// Camera photos the last look left waiting for fixes around them.
+    private(set) var photosWaitingForFixes = false
+
+    /// - Parameter token: The library's current change token, archived; nil when PhotoKit
+    ///   cannot say, which counts as a change.
+    func shouldLook(trigger: Trigger, token: Data?) -> Bool {
+        if trigger == .access || !hasLooked { return true }
+        guard let token, token == lastToken else { return true }
+        return trigger == .newFixes && photosWaitingForFixes
+    }
+
+    mutating func recordLook(token: Data?, photosWaitingForFixes: Bool) {
+        lastToken = token
+        hasLooked = true
+        self.photosWaitingForFixes = photosWaitingForFixes
+    }
+}
+
 /// Picks the recent camera photos that become timeline fixes, and remembers which
 /// were already offered so a photo is weighed once.
 struct PhotoFixSelection {

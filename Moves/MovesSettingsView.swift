@@ -115,14 +115,6 @@ struct MovesSettingsView: View {
         self.captureManager = captureManager
     }
 
-    /// Earliest day that already has GPS, imported, or manual timeline items.
-    private var firstProtectedDayStart: Date? {
-        dayTimelines
-            .filter(\.isProtectedFromPhotoBackfill)
-            .map(\.dayStart)
-            .min()
-    }
-
     var body: some View {
         NavigationStack(path: $path) {
             ScrollView {
@@ -210,7 +202,7 @@ struct MovesSettingsView: View {
         case .health:
             HealthWorkoutRouteImportSettingsView()
         case .photos:
-            PhotosSettingsPage(firstRecordedDayStart: firstProtectedDayStart)
+            PhotosSettingsPage()
         case .calendar:
             CalendarSyncSettingsView()
         case .connections:
