@@ -124,6 +124,37 @@ final class PhotoHistoryImporterTests: XCTestCase {
         XCTAssertFalse(LocationSampleSource.photoLibrary.isRouteTrack)
     }
 
+    /// Sep 2012: the Google import replaced 59 photo stops; their photos kept the day and lost
+    /// the stay. When the import comes by again, the photos join the stay it makes.
+    func testPhotosLeftWithoutAStayJoinTheStayALaterImportMakes() throws {
+        let (context, _) = try makeContext()
+        let day = DayTimeline(dayStart: epoch)
+        context.insert(day)
+        for (id, minutes) in [("a", 0.0), ("b", 6.0)] {
+            let orphan = PhotoAttachment(
+                assetLocalIdentifier: id,
+                capturedAt: epoch.addingTimeInterval(minutes * 60),
+                latitude: home.latitude,
+                longitude: home.longitude
+            )
+            orphan.dayTimeline = day
+            context.insert(orphan)
+        }
+        try context.save()
+
+        let importer = PhotoHistoryImporter(modelContext: context, calendar: gmt)
+        let report = try importer.importHistory(
+            assets: [photo("a", at: epoch, coordinate: home), photo("b", at: epoch.addingTimeInterval(6 * 60), coordinate: home)],
+            in: DateInterval(start: epoch.addingTimeInterval(-1), end: epoch.addingTimeInterval(3_600))
+        )
+
+        XCTAssertEqual(report.createdVisitCount, 1)
+        XCTAssertEqual(report.attachedPhotoCount, 0, "Nothing new is attached")
+        let visit = try XCTUnwrap(try context.fetch(FetchDescriptor<VisitPlace>()).first)
+        XCTAssertEqual(Set(visit.photoAttachments.map(\.assetLocalIdentifier)), ["a", "b"])
+        XCTAssertEqual(try context.fetch(FetchDescriptor<PhotoAttachment>()).count, 2)
+    }
+
     func testIsolatedPhotoImportsWithoutForcingAStay() throws {
         let (context, _) = try makeContext()
         let importer = PhotoHistoryImporter(modelContext: context, calendar: gmt)

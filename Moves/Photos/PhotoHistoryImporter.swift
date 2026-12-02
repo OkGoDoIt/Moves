@@ -528,6 +528,8 @@ struct PhotoHistoryImporter {
         /// Visits that could overlap the batch, ordered by arrival.
         private(set) var visits: [VisitPlace]
         var attachedIDs: Set<String>
+        /// Attachments in the batch's range that belong to a day but to no stay.
+        var unlinked: [String: PhotoAttachment]
         var protectedDays: [String: Bool] = [:]
         /// The first and last fix stored for a visit made in this batch.
         var endpointSamples: [UUID: (first: LocationSample, last: LocationSample)] = [:]
@@ -551,11 +553,17 @@ struct PhotoHistoryImporter {
 
             let photosFrom = range.start.addingTimeInterval(-1)
             let photosThrough = range.end.addingTimeInterval(1)
-            var attachments = FetchDescriptor<PhotoAttachment>(
+            let attachments = try context.fetch(FetchDescriptor<PhotoAttachment>(
                 predicate: #Predicate { $0.capturedAt >= photosFrom && $0.capturedAt <= photosThrough }
+            ))
+            attachedIDs = Set(attachments.map(\.assetLocalIdentifier))
+            // Photos whose stay was replaced or taken away keep their day and lose their stay:
+            // the Google import that replaced photo stops left 10,700 so. They join the stay
+            // they fall in when the import comes by again.
+            unlinked = Dictionary(
+                attachments.filter { $0.visitPlace == nil }.map { ($0.assetLocalIdentifier, $0) },
+                uniquingKeysWith: { first, _ in first }
             )
-            attachments.propertiesToFetch = [\.assetLocalIdentifier]
-            attachedIDs = Set(try context.fetch(attachments).map(\.assetLocalIdentifier))
 
             let removedFrom = range.start
             let removedThrough = range.end
@@ -793,7 +801,13 @@ struct PhotoHistoryImporter {
         to visit: VisitPlace?,
         step: inout Step
     ) throws -> Bool {
-        guard step.attachedIDs.insert(asset.localIdentifier).inserted else { return false }
+        guard step.attachedIDs.insert(asset.localIdentifier).inserted else {
+            if let visit, let existing = step.unlinked.removeValue(forKey: asset.localIdentifier) {
+                existing.visitPlace = visit
+                existing.dayTimeline = visit.dayTimeline
+            }
+            return false
+        }
 
         let attachment = PhotoAttachment(
             assetLocalIdentifier: asset.localIdentifier,

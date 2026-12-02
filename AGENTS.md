@@ -200,7 +200,9 @@ the Mac against `~/Pictures/Photos Library.photoslibrary/database/Photos.sqlite`
 library; asset UUIDs differ from the phone's): compile `OwnDeviceLedger.swift`,
 `PhotoOriginLedger.swift`, and `PhotoAsset.swift` with `swiftc` and a small reader. Raise
 `PhotoHistoryJob.currentRules` when the rules change; a finished import made by older rules
-reads the library again by itself. The ledger is cached in
+reads the library again by itself. Videos with a location count like photos (rules 4; three
+videos were all that placed Roger in Brussels, Sep 2016), and a photo attached to a day but no
+stay joins the stay an import pass makes or matches. The ledger is cached in
 Caches while an import is under way, nowhere else. `OwnCameraRoster` reads the camera model from
 originals already on the phone (first kilobytes only, never from iCloud), labels the
 owner's phones over the years, drops a model that is a stranger to its month, and makes a
@@ -245,7 +247,9 @@ the person named, commented on, confirmed, or dismissed; one the history matched
 six hours is a gap, not a trip (`ImportedHistoryGap`): Google writes these placeholders with
 no activity and no path, one for five months in Roger's export, and they claim no hours so
 Records can fill them. Google's own long walks and drives have a mode and stay. No trip runs
-from a stop back to itself. Upgrade step 10 took both out of history already imported.
+from a stop back to itself. Upgrade step 10 took both out of history already imported, but
+the photo stops an earlier import had retired under them (59 in Sep–Oct 2012, inside the
+181-day placeholder) were already gone; the photo-history re-read (rules 4) builds them again.
 Check a change with the opt-in full run
 (`TEST_RUNNER_MOVES_GOOGLE_FULL=1`, `GoogleTimelineFullImportTests`) against the export in
 `import-staging/GoogleTimeline/full-2024-12/`: on build 81, 4 minutes on the Mac, 408 MB

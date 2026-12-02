@@ -16,7 +16,8 @@ struct PhotoHistoryJob: Codable, Equatable, Sendable {
 
     /// Raised when the rules for which photos count change enough to read the library again.
     /// 3: copies a backup shifted by a time zone no longer split the owner's run (`ShiftedCopies`).
-    static let currentRules = 3
+    /// 4: videos count, and photos left without a stay join the stay they fall in.
+    static let currentRules = 4
 
     /// A finished import made by older rules is read again; one the person paused waits for
     /// Resume, which starts it over.

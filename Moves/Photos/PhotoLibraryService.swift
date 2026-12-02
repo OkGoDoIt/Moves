@@ -64,7 +64,7 @@ actor PhotoLibraryService: PhotoAssetProviding {
     func libraryRoll(in interval: DateInterval) async throws -> [LibraryRollEntry] {
         guard hasReadAccess else { return [] }
         var entries: [LibraryRollEntry] = []
-        Self.fetch(in: interval, stillsOnly: false).enumerateObjects { asset, _, stop in
+        Self.fetch(in: interval).enumerateObjects { asset, _, stop in
             if Task.isCancelled {
                 stop.pointee = true
                 return
@@ -200,29 +200,31 @@ actor PhotoLibraryService: PhotoAssetProviding {
         )
     }
 
-    /// Items in the person's own library: all of `interval` oldest first, or only its
-    /// newest few. Shared albums and photos synced from a computer belong to other
-    /// libraries and are left out.
+    /// Photos and videos in the person's own library: all of `interval` oldest first, or
+    /// only its newest few. Shared albums and photos synced from a computer belong to other
+    /// libraries and are left out. A video says where it was recorded as well as a photo
+    /// does: three were all that placed Roger in Brussels in Sep 2016.
     private static func fetch(
         in interval: DateInterval,
-        newest limit: Int? = nil,
-        stillsOnly: Bool = true
+        newest limit: Int? = nil
     ) -> PHFetchResult<PHAsset> {
         let options = PHFetchOptions()
         if #available(iOS 27, *) {
             options.prefetchAssetExtendedMetadata = true
         }
         options.predicate = NSPredicate(
-            format: "creationDate >= %@ AND creationDate < %@",
+            format: "creationDate >= %@ AND creationDate < %@ AND (mediaType == %d OR mediaType == %d)",
             interval.start as NSDate,
-            interval.end as NSDate
+            interval.end as NSDate,
+            PHAssetMediaType.image.rawValue,
+            PHAssetMediaType.video.rawValue
         )
         options.sortDescriptors = [NSSortDescriptor(key: "creationDate", ascending: limit == nil)]
         options.includeHiddenAssets = false
         options.includeAssetSourceTypes = [.typeUserLibrary]
         options.wantsIncrementalChangeDetails = false
         options.fetchLimit = limit ?? 0
-        return stillsOnly ? PHAsset.fetchAssets(with: .image, options: options) : PHAsset.fetchAssets(with: options)
+        return PHAsset.fetchAssets(with: options)
     }
 
     /// Reads only what PhotoKit keeps in its database, so nothing is downloaded from iCloud.
