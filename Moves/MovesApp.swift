@@ -24,6 +24,7 @@ final class MovesAppDelegate: NSObject, UIApplicationDelegate, UNUserNotificatio
         PlaceGeocodeBackfill.register()
         PhotoHistoryBackgroundTask.register()
         DurableImportQueue.registerBackgroundTask()
+        MapTileBackgroundTask.register()
         return true
     }
 
@@ -327,6 +328,7 @@ private struct MovesRunningContent: View {
             Task(priority: .utility) { await DiagnosticsLog.shared.export() }
             if newPhase == .background {
                 Task(priority: .utility) { await PlaceGeocodeBackfill.stopForegroundTrickle() }
+                MapTileBackgroundTask.schedule()
             }
             if newPhase == .active {
                 DailyTimelineBackup.scheduleNextRun()
@@ -405,5 +407,19 @@ private struct TimelineUpgradeView: View {
 extension ProcessInfo {
     var isRunningUnitTests: Bool {
         environment["XCTestConfigurationFilePath"] != nil
+    }
+}
+
+extension ModelContainer {
+    /// The configuration that holds the timeline, never the map cache beside it.
+    /// `configurations` is a set, so `.first` is the cache store on some launches and the
+    /// timeline store on others. Anything keyed by "which store is this" must use this instead:
+    /// the map tile pyramid keyed itself on `.first` and was wiped and rebuilt from scratch on
+    /// every launch that drew the other one (Dec 3, 2026).
+    var timelineConfiguration: ModelConfiguration? {
+        let sorted = configurations.sorted { $0.url.path < $1.url.path }
+        return sorted.first { configuration in
+            configuration.schema?.entities.contains { $0.name == "DayTimeline" } ?? false
+        } ?? sorted.first
     }
 }

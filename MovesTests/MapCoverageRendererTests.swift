@@ -511,7 +511,16 @@ final class MapCoverageRendererTests: XCTestCase {
     }
 
     func testTripsWithNoFixesAndAnImplausibleDurationAreNotDrawn() {
-        let rule = MapActivityIndexBuilder.isPlausibleTrip
+        func rule(_ duration: TimeInterval, _ distance: Double, _ fixes: Int, _ manual: Bool) -> Bool {
+            MapActivityIndexBuilder.isPlausibleTrip(duration: duration, distanceMeters: distance, ownFixCount: fixes, hasManualRoute: manual)
+        }
+        // Stops 9,500 km apart half an hour apart: a flight or a gap, unless it is filed as one.
+        XCTAssertFalse(MapActivityIndexBuilder.isPlausibleTrip(duration: 1_800, distanceMeters: 900, endpointDistanceMeters: 9_500_000,
+                                                               mode: .walking, ownFixCount: 0, hasManualRoute: false))
+        XCTAssertTrue(MapActivityIndexBuilder.isPlausibleTrip(duration: 5 * 3_600, distanceMeters: 3_400_000, endpointDistanceMeters: 3_400_000,
+                                                              mode: .plane, ownFixCount: 0, hasManualRoute: false))
+        XCTAssertTrue(MapActivityIndexBuilder.isPlausibleTrip(duration: 3_600, distanceMeters: 120_000, endpointDistanceMeters: 110_000,
+                                                              mode: .automotive, ownFixCount: 0, hasManualRoute: false))
         // Photos two days apart joined by an invented trip.
         XCTAssertFalse(rule(2 * 86_400, 300, 0, false))
         XCTAssertFalse(rule(7 * 3_600, 50_000, 0, false))

@@ -32,7 +32,7 @@ struct MapMonthSummary: Codable, Equatable, Sendable {
 final class MapTileDatabase: @unchecked Sendable {
     /// Bump whenever what the builder stores changes: tile rules, levels, encoding, or which
     /// trips and fixes count.
-    static let formatVersion = 3
+    static let formatVersion = 4
 
     let url: URL
     private var db: OpaquePointer?

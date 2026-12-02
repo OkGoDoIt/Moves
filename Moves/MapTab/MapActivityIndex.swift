@@ -270,7 +270,7 @@ enum MapActivityIndexCache {
 
     /// Changes whenever the store's files are written. Cheap: two file attribute reads.
     static func signature(for container: ModelContainer) -> String? {
-        guard let configuration = container.configurations.first, !configuration.isStoredInMemoryOnly else { return nil }
+        guard let configuration = container.timelineConfiguration, !configuration.isStoredInMemoryOnly else { return nil }
         let url = configuration.url
         guard url.isFileURL, url.path != "/dev/null", FileManager.default.fileExists(atPath: url.path) else { return nil }
         let paths = [url.path, url.path + "-wal"]
@@ -470,30 +470,43 @@ enum MapActivityIndexBuilder {
     /// The one rule for which trips the Map draws. A trip with no fixes of its own between its
     /// endpoints only knows where it started and ended; when its duration is implausible for its
     /// length, it is a gap between unrelated stays (often photos hours or days apart), so it gets
-    /// no route, no Heat, and no Fog corridor. Its endpoint stays still count.
+    /// no route, no Heat, and no Fog corridor. Its endpoint stays still count. Nor does a trip
+    /// whose stops lie farther apart than anything but a plane covers in its time: it is a flight
+    /// or a gap filed under the wrong mode.
     static func isPlausibleTrip(
         duration: TimeInterval,
         distanceMeters: Double,
+        endpointDistanceMeters: Double = 0,
+        mode: TransportMode = .unknown,
         ownFixCount: Int,
         hasManualRoute: Bool
     ) -> Bool {
         if hasManualRoute || ownFixCount > 0 { return true }
         if duration > maximumFixlessTripDuration { return false }
         if distanceMeters > slowTripMinimumDistance, distanceMeters / max(duration, 1) < minimumFixlessTripSpeed { return false }
+        if mode != .plane, endpointDistanceMeters > MoveRouteGeometry.endpointSlackMeters,
+           endpointDistanceMeters / max(duration, 1) > MoveRouteGeometry.groundSpeedLimit { return false }
         return true
     }
 
     static func isDrawable(_ move: MoveSegment) -> Bool {
         let duration = max(move.endDate.timeIntervalSince(move.startDate), 0)
-        var distance = move.distanceMeters
-        if distance <= 0, let start = move.startPlace?.coordinate, let end = move.endPlace?.coordinate {
-            distance = RouteCoordinateOps.distanceMeters(from: start, to: end)
+        var endpointDistance = 0.0
+        if let start = move.startPlace?.coordinate, let end = move.endPlace?.coordinate {
+            endpointDistance = RouteCoordinateOps.distanceMeters(from: start, to: end)
         }
+        let distance = move.distanceMeters > 0 ? move.distanceMeters : endpointDistance
+        let fixes = move.samples.filter(isRouteFix).sorted { $0.timestamp < $1.timestamp }
+        let hasManualRoute = move.manualRouteCoordinatesData != nil
+        // Fixes that jump an ocean are a corrupt import, not a route; its stops still count.
+        if !hasManualRoute, MoveRouteGeometry.hasImpossibleHop(fixes, mode: move.transportMode) { return false }
         return isPlausibleTrip(
             duration: duration,
             distanceMeters: distance,
-            ownFixCount: move.samples.reduce(0) { $0 + (isRouteFix($1) ? 1 : 0) },
-            hasManualRoute: move.manualRouteCoordinatesData != nil
+            endpointDistanceMeters: endpointDistance,
+            mode: move.transportMode,
+            ownFixCount: fixes.count,
+            hasManualRoute: hasManualRoute
         )
     }
 
@@ -517,16 +530,17 @@ enum MapActivityIndexBuilder {
 
     /// `MoveRouteGeometry.rawCoordinates` with inaccurate fixes left out.
     static func accurateRawCoordinates(for move: MoveSegment, samples: [LocationSample]) -> [CLLocationCoordinate2D] {
-        let fixes = samples.filter(isRouteFix)
+        let routeFixes = samples.filter(isRouteFix)
             .sorted { $0.timestamp < $1.timestamp }
-            .map(\.coordinate)
+        let fixes = routeFixes.map(\.coordinate)
+        let endpoints = MoveRouteGeometry.reachableEndpoints(of: move, fixes: routeFixes)
         var coordinates: [CLLocationCoordinate2D] = []
         let isWorkout = samples.contains { $0.source == .healthWorkoutRoute }
-        if !isWorkout || fixes.count < 2, let start = move.startPlace?.coordinate {
+        if !isWorkout || fixes.count < 2, let start = endpoints.start {
             coordinates.append(start)
         }
         coordinates.append(contentsOf: fixes)
-        if !isWorkout || fixes.count < 2, let end = move.endPlace?.coordinate {
+        if !isWorkout || fixes.count < 2, let end = endpoints.end {
             coordinates.append(end)
         }
         return RouteCoordinateOps.dedupeSequentialCoordinates(coordinates, minimumDistanceMeters: isWorkout ? 0 : 6)

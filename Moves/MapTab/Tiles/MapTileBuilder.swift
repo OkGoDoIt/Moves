@@ -1,3 +1,4 @@
+import BackgroundTasks
 import CoreLocation
 import FogOfWorldKit
 import Foundation
@@ -306,7 +307,8 @@ enum MapTileBuilder {
 
     /// Checks every month's signature, newest first, and rebuilds the ones that changed. Commits
     /// in small batches so a kill loses at most a batch, and reports each commit. Throws
-    /// `CancellationError` the moment it is cancelled.
+    /// `CancellationError` the moment it is cancelled. One sync runs at a time in the process:
+    /// the Map's and the charging-time background task's would otherwise build the same months.
     static func sync(
         container: ModelContainer,
         database: MapTileDatabase,
@@ -317,6 +319,30 @@ enum MapTileBuilder {
         batchSeconds: Double = 1.0,
         onProgress: @Sendable (MapTileBuildProgress) async -> Void = { _ in },
         onCommit: @Sendable ([MapMonthSummary]) async -> Void = { _ in }
+    ) async throws -> MapTileSyncResult {
+        await MapTileSyncGate.shared.enter()
+        do {
+            let result = try await syncAlone(container: container, database: database, calendar: calendar, now: now,
+                                             undatedCoverageURL: undatedCoverageURL, policy: policy, batchSeconds: batchSeconds,
+                                             onProgress: onProgress, onCommit: onCommit)
+            await MapTileSyncGate.shared.leave()
+            return result
+        } catch {
+            await MapTileSyncGate.shared.leave()
+            throw error
+        }
+    }
+
+    private static func syncAlone(
+        container: ModelContainer,
+        database: MapTileDatabase,
+        calendar: Calendar,
+        now: Date,
+        undatedCoverageURL: URL,
+        policy: @Sendable (_ isNeeded: Bool) -> MapTileBuildPolicy.Decision,
+        batchSeconds: Double,
+        onProgress: @Sendable (MapTileBuildProgress) async -> Void,
+        onCommit: @Sendable ([MapMonthSummary]) async -> Void
     ) async throws -> MapTileSyncResult {
         var result = MapTileSyncResult()
         let started = DispatchTime.now().uptimeNanoseconds
@@ -346,6 +372,16 @@ enum MapTileBuilder {
 
         for month in months {
             try Task.checkCancellation()
+            let interval = MapTileBucket.interval(ofMonth: month, calendar: calendar)
+            let signature = try MapTileSource.signature(of: interval, container: container)
+            checked += 1
+            // Only building waits for heat. Checking first matters: waiting on a month that turns
+            // out unchanged held a warm phone at the first built month for good, so the years
+            // after it that were never built stayed blank (Dec 3, 2026).
+            guard stored[month] != signature else {
+                await Task.yield()
+                continue
+            }
             while policy(recent.contains(month) || stored[month] == nil) == .pause {
                 try await flush()
                 if !progress.isPaused {
@@ -359,22 +395,17 @@ enum MapTileBuilder {
                 progress.isPaused = false
                 await onProgress(progress)
             }
-            let interval = MapTileBucket.interval(ofMonth: month, calendar: calendar)
-            let signature = try MapTileSource.signature(of: interval, container: container)
-            checked += 1
-            if stored[month] != signature {
-                let monthStarted = DispatchTime.now().uptimeNanoseconds
-                let values = try MapTileSource.values(in: interval, container: container, now: now)
-                try Task.checkCancellation()
-                let (tiles, summary) = build(month: month, values: values, calendar: calendar)
-                batch.append(MapTileDatabase.MonthBuild(bucket: month, signature: signature, summary: summary, tiles: tiles))
-                let ms = Double(DispatchTime.now().uptimeNanoseconds - monthStarted) / 1_000_000
-                log.notice("tile month \(month, privacy: .public): \(values.tracks.count, privacy: .public) trips, \(values.stays.count, privacy: .public) stays, \(tiles.count, privacy: .public) tiles, \(ms, format: .fixed(precision: 0), privacy: .public) ms")
-                // The newest month goes in alone so the first picture comes quickly.
-                let elapsed = Double(DispatchTime.now().uptimeNanoseconds - batchStarted) / 1e9
-                if built == 0 || elapsed > batchSeconds || batch.count >= 6 {
-                    try await flush()
-                }
+            let monthStarted = DispatchTime.now().uptimeNanoseconds
+            let values = try MapTileSource.values(in: interval, container: container, now: now)
+            try Task.checkCancellation()
+            let (tiles, summary) = build(month: month, values: values, calendar: calendar)
+            batch.append(MapTileDatabase.MonthBuild(bucket: month, signature: signature, summary: summary, tiles: tiles))
+            let ms = Double(DispatchTime.now().uptimeNanoseconds - monthStarted) / 1_000_000
+            log.notice("tile month \(month, privacy: .public): \(values.tracks.count, privacy: .public) trips, \(values.stays.count, privacy: .public) stays, \(tiles.count, privacy: .public) tiles, \(ms, format: .fixed(precision: 0), privacy: .public) ms")
+            // The newest month goes in alone so the first picture comes quickly.
+            let elapsed = Double(DispatchTime.now().uptimeNanoseconds - batchStarted) / 1e9
+            if built == 0 || elapsed > batchSeconds || batch.count >= 6 {
+                try await flush()
             }
             await Task.yield()
         }
@@ -412,4 +443,81 @@ struct MapTileSyncResult: Sendable {
     var rebuilt: [Int] = []
     var removed: [Int] = []
     var rebuiltUndated = false
+}
+
+/// One tile sync at a time in the process. A waiter cancelled meanwhile still gets its turn and
+/// stops at its first cancellation check.
+actor MapTileSyncGate {
+    static let shared = MapTileSyncGate()
+    private var isBusy = false
+    private var waiting: [CheckedContinuation<Void, Never>] = []
+
+    func enter() async {
+        guard isBusy else {
+            isBusy = true
+            return
+        }
+        await withCheckedContinuation { waiting.append($0) }
+    }
+
+    func leave() {
+        if waiting.isEmpty {
+            isBusy = false
+        } else {
+            waiting.removeFirst().resume()
+        }
+    }
+}
+
+/// Brings the pyramid up to date while the phone is charging and idle, so the Map opens on
+/// finished tiles instead of building them while someone waits, often on a warm phone.
+enum MapTileBackgroundTask {
+    /// Must stay in sync with `BGTaskSchedulerPermittedIdentifiers` in `Info.plist`,
+    /// which declares it as `$(PRODUCT_BUNDLE_IDENTIFIER).mapTiles`.
+    static let taskIdentifier = "\(MovesAppIdentity.bundleIdentifier).mapTiles"
+
+    static func register() {
+        BGTaskScheduler.shared.register(forTaskWithIdentifier: taskIdentifier, using: nil) { task in
+            handle(task as! BGProcessingTask)
+        }
+    }
+
+    /// iOS picks the moment: plugged in and idle, usually overnight. Asked for each time Moves
+    /// leaves the screen, so the day's history is in the tiles by morning.
+    static func schedule() {
+        let request = BGProcessingTaskRequest(identifier: taskIdentifier)
+        request.requiresNetworkConnectivity = false
+        request.requiresExternalPower = true
+        try? BGTaskScheduler.shared.submit(request)
+    }
+
+    private static func handle(_ task: BGProcessingTask) {
+        // Roger's rule for heavy history work: none while Low Power Mode is on.
+        guard !ProcessInfo.processInfo.isLowPowerModeEnabled else {
+            schedule()
+            task.setTaskCompleted(success: false)
+            return
+        }
+        let work = Task.detached(priority: .utility) {
+            let started = Date()
+            do {
+                await TimelineSchemaUpgrader.waitUntilFinished()
+                let container = try await MainActor.run { try MovesApp.sharedContainer() }
+                let location = MapCoverageController.tileStoreLocation(for: container, directory: MapTileDatabase.defaultDirectory)
+                let database = try MapTileDatabase(url: location.url, storeIdentity: location.identity)
+                // Charging and idle is the time for it: only critical heat waits.
+                let result = try await MapTileBuilder.sync(container: container, database: database, policy: { _ in
+                    ProcessInfo.processInfo.thermalState == .critical ? .pause : .run
+                })
+                MapTileBuilder.log.notice("charging tile build: \(result.rebuilt.count, privacy: .public) months in \(Date().timeIntervalSince(started), format: .fixed(precision: 0), privacy: .public) s")
+                task.setTaskCompleted(success: true)
+            } catch {
+                MapTileBuilder.log.notice("charging tile build stopped after \(Date().timeIntervalSince(started), format: .fixed(precision: 0), privacy: .public) s: \(String(describing: error), privacy: .public)")
+                // Cut off by iOS or a failure: pick up where it stopped on the next charge.
+                schedule()
+                task.setTaskCompleted(success: false)
+            }
+        }
+        task.expirationHandler = { work.cancel() }
+    }
 }

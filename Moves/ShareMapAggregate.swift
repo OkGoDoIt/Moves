@@ -186,7 +186,7 @@ enum ShareMapAggregateStore {
             .map { String(format: "%02x", $0) }
             .joined()
         // Tracks are drawn from `MoveRouteGeometry.rawCoordinates`, so a new fix rule rebuilds them.
-        return "tracks-v3:\(RouteFixAccuracy.ruleVersion):" + digest
+        return "tracks-v4:\(RouteFixAccuracy.ruleVersion):" + digest
     }
 
     static func cachedTracks(

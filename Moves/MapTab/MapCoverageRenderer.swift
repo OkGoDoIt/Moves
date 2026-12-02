@@ -873,7 +873,7 @@ final class MapCoverageController {
     /// Each summary's month, worked out once so a scrubber tick does no calendar arithmetic.
     @ObservationIgnored private var summarySpans: [DateInterval] = []
     @ObservationIgnored private var tileStores: (reader: MapTileDatabase, writer: MapTileDatabase)?
-    @ObservationIgnored private var tileStoreFailed = false
+    @ObservationIgnored private var tileOpening: Task<Void, Never>?
     @ObservationIgnored private var syncTask: Task<Void, Never>?
     @ObservationIgnored private var syncedRevision: Int?
     @ObservationIgnored private var lastSyncFinished: Date?
@@ -895,31 +895,48 @@ final class MapCoverageController {
     /// Where the pyramid lives and which store it is for. An in-memory store (the simulator's demo
     /// data, tests) gets a file of its own that no other launch reuses.
     nonisolated static func tileStoreLocation(for container: ModelContainer, directory: URL) -> (url: URL, identity: String) {
-        if let configuration = container.configurations.first, !configuration.isStoredInMemoryOnly,
+        if let configuration = container.timelineConfiguration, !configuration.isStoredInMemoryOnly,
            configuration.url.isFileURL, configuration.url.path != "/dev/null" {
             return (directory.appendingPathComponent("tiles.sqlite"), configuration.url.path)
         }
         return (directory.appendingPathComponent("memory-\(ObjectIdentifier(container).hashValue).sqlite"), "memory-\(UUID().uuidString)")
     }
 
+    /// Opens the pyramid's connections, once at a time: the first draw and `prepare` both ask,
+    /// and two opens at once raced each other's wipe of a foreign file, so one failed and its
+    /// failure stuck (Dec 3, 2026). A failed open is tried again on the next draw, including
+    /// after the background closed the connections.
     private func openTiles(container: ModelContainer) async {
-        guard tileStores == nil, !tileStoreFailed else { return }
-        let directory = tileDirectory
-        let opened = await Task.detached(priority: .userInitiated) { () -> (MapTileDatabase, MapTileDatabase, [MapMonthSummary])? in
-            let location = MapCoverageController.tileStoreLocation(for: container, directory: directory)
-            guard let writer = try? MapTileDatabase(url: location.url, storeIdentity: location.identity),
-                  let reader = try? MapTileDatabase(url: location.url, storeIdentity: location.identity) else { return nil }
-            return (reader, writer, reader.summaries())
-        }.value
         guard tileStores == nil else { return }
-        guard let opened else {
-            tileStoreFailed = true
-            loadFailed = true
-            Self.log.error("tile store could not be opened")
+        if let tileOpening {
+            await tileOpening.value
             return
         }
-        tileStores = (opened.0, opened.1)
-        adoptSummaries(opened.2)
+        let directory = tileDirectory
+        let task = Task { [weak self] in
+            let opened = await Task.detached(priority: .userInitiated) { () -> (MapTileDatabase, MapTileDatabase, [MapMonthSummary])? in
+                let location = MapCoverageController.tileStoreLocation(for: container, directory: directory)
+                do {
+                    let writer = try MapTileDatabase(url: location.url, storeIdentity: location.identity)
+                    let reader = try MapTileDatabase(url: location.url, storeIdentity: location.identity)
+                    return (reader, writer, reader.summaries())
+                } catch {
+                    MapCoverageController.log.error("tile store could not be opened: \(String(describing: error), privacy: .public)")
+                    return nil
+                }
+            }.value
+            guard let self else { return }
+            self.tileOpening = nil
+            guard let opened else {
+                self.loadFailed = true
+                return
+            }
+            self.loadFailed = false
+            self.tileStores = (opened.0, opened.1)
+            self.adoptSummaries(opened.2)
+        }
+        tileOpening = task
+        await task.value
     }
 
     private func adoptSummaries(_ summaries: [MapMonthSummary]) {

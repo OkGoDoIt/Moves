@@ -515,6 +515,119 @@ final class MapTileTests: XCTestCase {
         XCTAssertEqual(january.trips, 1, "Rebuilding a built month still waits")
     }
 
+    /// Dec 3, 2026: a warm phone waited at the first built month before checking whether it had
+    /// changed, so older months never built stayed blank and "Catching up" never went away.
+    func testAWarmPhoneSkipsUnchangedMonthsToReachOnesNeverBuilt() async throws {
+        let container = try makeContainer()
+        let context = ModelContext(container)
+        let calendar = self.calendar
+        let now = date(2026, 6, 20, calendar: calendar)
+        for month in 1...6 {
+            _ = insertTrip(context, start: date(2026, month, 5, calendar: calendar), latitude: 11.9 + Double(month) * 0.01)
+        }
+        try context.save()
+        let database = try makeDatabase()
+        _ = try await MapTileBuilder.sync(container: container, database: database, calendar: calendar, now: now,
+                                          undatedCoverageURL: missingURL(), policy: { _ in .run })
+
+        _ = insertTrip(context, start: date(2025, 11, 5, calendar: calendar), latitude: 11.95)
+        try context.save()
+        let warm: @Sendable (Bool) -> MapTileBuildPolicy.Decision = {
+            MapTileBuildPolicy.decision(thermalState: .serious, isLowPowerMode: false, isNeeded: $0)
+        }
+        let task = Task {
+            try await MapTileBuilder.sync(container: container, database: database, calendar: calendar, now: now,
+                                          undatedCoverageURL: missingURL(), policy: warm)
+        }
+        let watchdog = Task {
+            try await Task.sleep(for: .seconds(15))
+            task.cancel()
+        }
+        let result = try await task.value
+        watchdog.cancel()
+        XCTAssertEqual(Set(result.rebuilt), [202_512, 202_511], "The empty month between is new too")
+    }
+
+    /// Dec 3, 2026: imported trips linked to the stop before an unrecorded flight drew a line
+    /// from SFO to their fixes in Beijing, and Heat and Fog painted it across the Pacific.
+    func testATripIsNotDrawnFromAStopItCouldNotHaveLeftFrom() throws {
+        let container = try makeContainer()
+        let context = ModelContext(container)
+        let calendar = self.calendar
+        let start = date(2026, 3, 4, calendar: calendar)
+        let sfo = VisitPlace(arrivalDate: start.addingTimeInterval(-7_200), departureDate: start,
+                             latitude: 37.62, longitude: -122.38, horizontalAccuracy: 20)
+        let beijing = VisitPlace(arrivalDate: start.addingTimeInterval(1_800), departureDate: start.addingTimeInterval(9_000),
+                                 latitude: 40.0, longitude: 116.49, horizontalAccuracy: 20)
+        context.insert(sfo)
+        context.insert(beijing)
+        let walk = MoveSegment(dedupeKey: "walk", startDate: start, endDate: start.addingTimeInterval(1_800),
+                               transportMode: .walking, distanceMeters: 900, stepCount: nil)
+        context.insert(walk)
+        walk.dayTimeline = day(containing: start, in: context)
+        walk.startPlace = sfo
+        walk.endPlace = beijing
+        for (offset, latitude) in [39.990, 39.995].enumerated() {
+            let sample = LocationSample(
+                location: CLLocation(coordinate: CLLocationCoordinate2D(latitude: latitude, longitude: 116.484), altitude: 0,
+                                     horizontalAccuracy: 10, verticalAccuracy: -1, course: -1, speed: 1,
+                                     timestamp: start.addingTimeInterval(Double(offset) * 900)),
+                source: .significantChange, dedupeKey: "b\(offset)")
+            sample.moveSegment = walk
+            context.insert(sample)
+        }
+        // No fixes at all, and the stops a world apart five minutes later: not a drive.
+        let jump = MoveSegment(dedupeKey: "jump", startDate: start.addingTimeInterval(9_000), endDate: start.addingTimeInterval(9_300),
+                               transportMode: .automotive, distanceMeters: 1_000, stepCount: nil)
+        context.insert(jump)
+        jump.dayTimeline = day(containing: jump.startDate, in: context)
+        jump.startPlace = beijing
+        jump.endPlace = sfo
+        // Fixes of its own on both sides of the ocean, nine hours apart: not a drive either.
+        let drive = MoveSegment(dedupeKey: "drive", startDate: start.addingTimeInterval(20_000), endDate: start.addingTimeInterval(52_000),
+                                transportMode: .automotive, distanceMeters: 12_000_000, stepCount: nil)
+        context.insert(drive)
+        drive.dayTimeline = day(containing: drive.startDate, in: context)
+        for (offset, fix) in [(37.78, -122.41), (10.78, 106.70)].enumerated() {
+            let sample = LocationSample(
+                location: CLLocation(coordinate: CLLocationCoordinate2D(latitude: fix.0, longitude: fix.1), altitude: 0,
+                                     horizontalAccuracy: 25, verticalAccuracy: -1, course: -1, speed: -1,
+                                     timestamp: drive.startDate.addingTimeInterval(Double(offset) * 32_000)),
+                source: .googleTimelineImport, dedupeKey: "d\(offset)")
+            sample.moveSegment = drive
+            context.insert(sample)
+        }
+        try context.save()
+
+        let values = try MapTileSource.values(in: MapTileBucket.interval(ofMonth: 202_603, calendar: calendar), container: container)
+        XCTAssertEqual(values.excludedTrips, 2)
+        let points = try XCTUnwrap(values.tracks.first).points.map(\.coordinate)
+        XCTAssertFalse(points.isEmpty)
+        XCTAssertTrue(points.allSatisfy { $0.longitude > 116 && $0.longitude < 117 }, "Drawn only where its fixes are")
+        XCTAssertFalse(MoveRouteGeometry.rawCoordinates(for: walk).contains { $0.longitude < 0 })
+    }
+
+    /// Dec 3, 2026: `configurations` is a set, so `.first` was the map cache store on some
+    /// launches; the pyramid took that as another store's and started over.
+    func testThePyramidBelongsToTheTimelineStoreOnEveryLaunch() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("stores-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let timelineURL = directory.appendingPathComponent("default.store")
+        for _ in 0..<4 {
+            let container = try ModelContainer(
+                for: Schema(MovesTimelineSchema.models + [ShareMapAggregate.self]),
+                configurations: [
+                    ModelConfiguration(schema: Schema(MovesTimelineSchema.models), url: timelineURL, cloudKitDatabase: .none),
+                    ModelConfiguration("ShareMapCache", schema: Schema([ShareMapAggregate.self]),
+                                       url: directory.appendingPathComponent("ShareMapCache.store"), cloudKitDatabase: .none),
+                ]
+            )
+            let location = MapCoverageController.tileStoreLocation(for: container, directory: directory)
+            XCTAssertEqual(location.identity, timelineURL.path)
+        }
+    }
+
     // MARK: Scale
 
     func testTenYearsOfHistoryDrawsFromTilesInMilliseconds() throws {

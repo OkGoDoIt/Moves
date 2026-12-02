@@ -423,7 +423,8 @@ enum MoveRouteGeometry {
     static func rawCoordinates(for move: MoveSegment) -> [CLLocationCoordinate2D] {
         let samples = move.samples.preferredRouteDisplaySamples
             .sorted(by: { $0.timestamp < $1.timestamp })
-        let accurateCoordinates = samples.filter(RouteFixAccuracy.isUsable).map(\.coordinate)
+        let accurateFixes = samples.filter(RouteFixAccuracy.isUsable)
+        let accurateCoordinates = accurateFixes.map(\.coordinate)
         let dedupeDistance = rawCoordinateDedupeDistance(for: move)
 
         if move.usesHealthWorkoutRoute, accurateCoordinates.count > 1 {
@@ -433,8 +434,7 @@ enum MoveRouteGeometry {
             )
         }
 
-        let start = move.startPlace?.coordinate
-        let end = move.endPlace?.coordinate
+        let (start, end) = reachableEndpoints(of: move, fixes: accurateFixes)
         var coordinates: [CLLocationCoordinate2D] = []
         if let start {
             coordinates.append(start)
@@ -452,6 +452,48 @@ enum MoveRouteGeometry {
 
         let endpoints = [start ?? samples.first?.coordinate, end ?? samples.last?.coordinate].compactMap { $0 }
         return RouteCoordinateOps.dedupeSequentialCoordinates(endpoints, minimumDistanceMeters: dedupeDistance)
+    }
+
+    /// No ground trip covers distance faster than this; a plane's endpoints may be this far
+    /// apart per second of the gap.
+    static let groundSpeedLimit: CLLocationDistance = 111 // about 400 km/h
+    static let planeSpeedLimit: CLLocationDistance = 300  // about 1,080 km/h
+    /// Distance an endpoint may lie from the trip's nearest fix in no time at all: a stop's
+    /// centre is not where the first fix was taken.
+    static let endpointSlackMeters: CLLocationDistance = 25_000
+
+    /// The trip's start and end stops, each only when the trip's own fixes could have got there
+    /// in time. Imported history links some trips to the stop before an unrecorded flight or a
+    /// gap of days: a "walk" whose fixes are all in Beijing started at SFO, and drawing stop to
+    /// fixes painted a line across the Pacific into Routes, Heat, and Fog (Dec 3, 2026). Without
+    /// fixes to judge by, both stops are kept.
+    static func reachableEndpoints(
+        of move: MoveSegment,
+        fixes: [LocationSample]
+    ) -> (start: CLLocationCoordinate2D?, end: CLLocationCoordinate2D?) {
+        let start = move.startPlace?.coordinate
+        let end = move.endPlace?.coordinate
+        guard let first = fixes.first, let last = fixes.last else { return (start, end) }
+        let speed = move.transportMode == .plane ? planeSpeedLimit : groundSpeedLimit
+        func reachable(_ place: CLLocationCoordinate2D, _ fix: LocationSample, _ time: Date) -> Bool {
+            let reach = max(endpointSlackMeters, speed * abs(fix.timestamp.timeIntervalSince(time)))
+            return RouteCoordinateOps.distanceMeters(from: place, to: fix.coordinate) <= reach
+        }
+        return (
+            start.flatMap { reachable($0, first, move.startDate) ? $0 : nil },
+            end.flatMap { reachable($0, last, move.endDate) ? $0 : nil }
+        )
+    }
+
+    /// Whether two fixes in a row lie farther apart than the trip's mode covers in the time
+    /// between them. Imported history has an "automotive" trip with one fix in San Francisco and
+    /// the next in Saigon; joined, they drew a band across the Pacific (Dec 3, 2026).
+    static func hasImpossibleHop(_ fixes: [LocationSample], mode: TransportMode) -> Bool {
+        let speed = mode == .plane ? planeSpeedLimit : groundSpeedLimit
+        return zip(fixes, fixes.dropFirst()).contains { a, b in
+            let reach = max(endpointSlackMeters, speed * abs(b.timestamp.timeIntervalSince(a.timestamp)))
+            return RouteCoordinateOps.distanceMeters(from: a.coordinate, to: b.coordinate) > reach
+        }
     }
 
     static func rawCoordinateDedupeDistance(for move: MoveSegment) -> CLLocationDistance {

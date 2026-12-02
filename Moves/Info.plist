@@ -38,6 +38,7 @@
 		<string>$(PRODUCT_BUNDLE_IDENTIFIER).photoHistory</string>
 		<string>$(PRODUCT_BUNDLE_IDENTIFIER).photoHistoryNow.*</string>
 		<string>$(PRODUCT_BUNDLE_IDENTIFIER).importNow.*</string>
+		<string>$(PRODUCT_BUNDLE_IDENTIFIER).mapTiles</string>
 	</array>
 	<key>CFBundleIcons</key>
 	<dict>
