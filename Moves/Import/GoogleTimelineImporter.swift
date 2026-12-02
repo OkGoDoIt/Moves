@@ -367,6 +367,10 @@ enum GoogleTimelineImportPipeline {
         let windows = draft.stays.map { DateInterval(start: $0.arrivalDate, end: max($0.departureDate, $0.arrivalDate)) }
             + draft.moves.map { DateInterval(start: $0.startDate, end: max($0.endDate, $0.startDate)) }
         report.photoItemsReplaced = try repository.retirePhotoInferredItems(coveredBy: windows)
+        // Google's own segments overlap and loop back on themselves; see `ImportedHistoryRepair`.
+        if let first = windows.map(\.start).min(), let last = windows.map(\.end).max() {
+            try repository.repairImportedHistory(within: DateInterval(start: first, end: max(first, last)))
+        }
 
         try repository.saveIfNeeded()
 

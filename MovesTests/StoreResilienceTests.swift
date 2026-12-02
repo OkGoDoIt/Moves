@@ -257,8 +257,8 @@ final class StoreResilienceTests: XCTestCase {
         let quality = try Self.quality(of: finalContext)
         XCTAssertLessThanOrEqual(quality.open, 1, "Only the current stop may be open")
         XCTAssertEqual(quality.selfLoops, 0, "A trip may not start and end at the same stop")
-        XCTAssertEqual(quality.partialOverlaps, 0, "Nobody is in two places at once")
-        XCTAssertEqual(quality.containedStops, 0, "A stop still runs straight past an outing")
+        XCTAssertEqual(quality.partialOverlaps, 0, "Nobody is in two places at once: \(quality.overlapExamples)")
+        XCTAssertEqual(quality.containedStops, 0, "A stop still runs straight past an outing: \(quality.overlapExamples)")
 
         await ShareMapAggregateBuilder.refreshAll(in: container)
         XCTAssertFalse(try ModelContext(container).fetch(FetchDescriptor<ShareMapAggregate>()).isEmpty)
@@ -852,7 +852,8 @@ final class StoreResilienceTests: XCTestCase {
         var containedStops = 0
         var selfLoops = 0
         var photoOnlyOverlaps = 0
-        var importOverlaps = 0
+        /// The first few overlaps, for the failure message: the console is not kept.
+        var overlapExamples: [String] = []
     }
 
     private static func quality(of context: ModelContext) throws -> Quality {
@@ -873,13 +874,11 @@ final class StoreResilienceTests: XCTestCase {
                 print("Overlap between photo-inferred stays (photo import's): \(a.arrivalDate)…\(aEnd) / \(b.arrivalDate)…\(bEnd)")
                 continue
             }
-            // Likewise imported history: Google's own visits can overlap, and a photo stop
-            // the person named is kept beside the imported stay that covers it.
-            let importOwned: Set<TimelineItemOrigin> = [.imported, .photoInferred]
-            if importOwned.contains(a.origin), importOwned.contains(b.origin),
-               a.origin == .imported || b.origin == .imported {
-                result.importOverlaps += 1
-                continue
+            // Imported history counts too: upgrade 11 (`ImportedHistoryRepair`) ends its overlaps.
+            if result.overlapExamples.count < 6 {
+                result.overlapExamples.append(
+                    "\(a.origin.rawValue)\(a.userLabel == nil ? "" : " named") \(a.arrivalDate)…\(aEnd) / \(b.origin.rawValue)\(b.userLabel == nil ? "" : " named") \(b.arrivalDate)…\(bEnd)"
+                )
             }
             if bEnd <= aEnd {
                 result.containedStops += 1

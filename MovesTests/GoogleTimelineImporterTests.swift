@@ -374,6 +374,84 @@ final class GoogleTimelineImporterTests: XCTestCase {
         XCTAssertTrue(moves.allSatisfy { $0.transportModeSource == .imported })
     }
 
+    /// What the full Takeout left in Roger's history (build 81): a night at a hotel written as
+    /// eight hours of walking, a stay that runs past its own trip out, and a named stop that
+    /// holds an outing somewhere else.
+    @MainActor
+    func testImportedHistoryRepairGivesNightsToStopsAndEndsOverlaps() throws {
+        let container = try makeInMemoryContainer()
+        let context = ModelContext(container)
+        let repository = SwiftDataTimelineRepository(modelContext: context)
+        let base = Date(timeIntervalSince1970: 1_700_000_000)
+        func at(_ hours: Double) -> Date { base.addingTimeInterval(hours * 3_600) }
+        func point(_ north: Double, _ east: Double, _ hours: Double) -> LocationLogPoint {
+            LocationLogPoint(latitude: 37.77 + north, longitude: -122.42 + east, horizontalAccuracy: 10, timestamp: at(hours))
+        }
+        func stay(_ points: [LocationLogPoint]) -> LocationLogSegment {
+            .stay(LocationLogStay(
+                arrivalDate: points.first!.timestamp, departureDate: points.last!.timestamp,
+                latitude: points.first!.latitude, longitude: points.first!.longitude, radius: 30, points: points
+            ))
+        }
+        func move(_ points: [LocationLogPoint], _ mode: TransportMode) -> LocationLogSegment {
+            .move(LocationLogMove(
+                points: points, transportMode: mode,
+                distanceMeters: LocationLogGeometry.pathDistance(points), longestGap: LocationLogGeometry.longestGap(points)
+            ))
+        }
+        let timeline = LocationLogTimeline(segments: [
+            stay([point(0, 0, 0), point(0, 0, 2)]),
+            move([point(0, 0, 2), point(0.0184, 0.009, 2.66)], .train),
+            stay([point(0.0184, 0.009, 2.66), point(0.0184, 0.009, 4)]),
+            // Still at the stop at 22:00, then a half-hour walk.
+            move([point(0.0184, 0.009, 4), point(0.0185, 0.009, 12), point(0.04, 0.009, 12.5)], .walking),
+            stay([point(0.04, 0.009, 12.5), point(0.04, 0.009, 13)]),
+            move([point(0.04, 0.009, 13), point(0.05, 0.009, 13.33)], .walking),
+            stay([point(0.05, 0.009, 13.33), point(0.05, 0.009, 14)]),
+        ], pointCount: 0)
+        try repository.importLocationLog(timeline, source: .googleTimelineImport)
+        try context.save()
+
+        func liveMoves() throws -> [MoveSegment] {
+            try ModelContext(container).fetch(FetchDescriptor<MoveSegment>.live(sortBy: [SortDescriptor(\.startDate)]))
+        }
+        func liveVisits() throws -> [VisitPlace] {
+            try ModelContext(container).fetch(FetchDescriptor<VisitPlace>.live(sortBy: [SortDescriptor(\.arrivalDate)]))
+        }
+        // A stay that runs past its trip out.
+        let pastTrip = try XCTUnwrap(try context.fetch(FetchDescriptor<VisitPlace>.live()).first { abs($0.arrivalDate.timeIntervalSince(at(12.5))) < 60 })
+        pastTrip.departureDate = at(13.2)
+        // A stop the person named holds a half-hour outing elsewhere.
+        let hotel = try XCTUnwrap(try context.fetch(FetchDescriptor<VisitPlace>.live()).first { abs($0.arrivalDate.timeIntervalSince(at(13.33))) < 60 })
+        hotel.userLabel = "Hotel"
+        hotel.departureDate = at(16)
+        let outing = VisitPlace(arrivalDate: at(14), departureDate: at(14.5), latitude: 37.9, longitude: -122.42, horizontalAccuracy: 20)
+        outing.origin = .imported
+        context.insert(outing)
+        outing.dayTimeline = try repository.dayTimeline(for: at(14), at: outing.coordinate)
+        try context.save()
+        let fixCount = try context.fetchCount(FetchDescriptor<LocationSample>())
+
+        let report = try repository.repairImportedHistory()
+        try context.save()
+        XCTAssertEqual(report.silencesGivenToStops, 1)
+
+        let moves = try liveMoves()
+        let night = try XCTUnwrap(moves.first { abs($0.endDate.timeIntervalSince(at(12.5))) < 60 })
+        XCTAssertEqual(night.startDate.timeIntervalSince(at(12)), 0, accuracy: 1, "the night is time at the stop")
+        XCTAssertEqual(night.startPlace?.departureDate?.timeIntervalSince(at(12)) ?? 0, 0, accuracy: 1)
+
+        let visits = try liveVisits()
+        let hotels = visits.filter { $0.userLabel == "Hotel" }
+        XCTAssertEqual(hotels.map(\.arrivalDate), [at(13.33), at(14.5)], "the named stop resumes after the outing")
+        XCTAssertEqual(hotels.compactMap(\.departureDate), [at(14), at(16)])
+        for (a, b) in zip(visits, visits.dropFirst()) {
+            XCTAssertLessThanOrEqual((a.departureDate ?? a.arrivalDate).timeIntervalSince(b.arrivalDate), 60, "two stops at once")
+        }
+        XCTAssertEqual(try ModelContext(container).fetchCount(FetchDescriptor<LocationSample>()), fixCount, "every fix is kept")
+        XCTAssertEqual(try repository.repairImportedHistory().total, 0, "a second run finds nothing")
+    }
+
     func testRecordsAfterSemanticAreDedupedOnPersist() async throws {
         let container = try makeInMemoryContainer()
         let collected = GoogleTimelineCollectedSources(

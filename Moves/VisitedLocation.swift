@@ -2974,6 +2974,13 @@ final class SwiftDataTimelineRepository: TimelineRepository {
         return SampleStayReconciliationResult(newPlaces: survivingNewPlaces, moveLegs: legs)
     }
 
+    /// Makes imported history agree with itself; see `ImportedHistoryRepair`.
+    /// - Parameter range: After an import, the stretch it covered; nil for the whole history.
+    @discardableResult
+    func repairImportedHistory(within range: DateInterval? = nil) throws -> ImportedHistoryRepair.Report {
+        try ImportedHistoryRepair(repository: self, context: modelContext).run(within: range)
+    }
+
     // MARK: Retiring rows during the rebuild
 
     /// The one way the rebuild removes a trip. The row stays, detached from everything

@@ -13,8 +13,9 @@ enum TimelineSchemaUpgrader {
     /// Step 4 settles Review questions; steps 5–7 are the place-identity repairs; step 8
     /// takes out trips drawn between photos hours apart; step 9 files every row on the
     /// local day where it happened and drops days left with nothing on them; step 10 takes
-    /// out imported trips that were gaps in the history or loops back to the same stop.
-    static let currentVersion = 10
+    /// out imported trips that were gaps in the history or loops back to the same stop; step
+    /// 11 fits imported stops to their trips and ends their overlaps (`ImportedHistoryRepair`).
+    static let currentVersion = 11
     static let userDefaultsKey = "moves.timelineSchemaVersion"
 
     @MainActor private static var running: Task<Void, Never>?
@@ -129,6 +130,12 @@ enum TimelineSchemaUpgrader {
             Step(version: 10, logName: "Upgrade 10: imported gaps",
                  title: String(localized: "Tidying imported history"),
                  work: .store { _ = try removeImportedNonTrips(in: $0) }),
+            Step(version: 11, logName: "Upgrade 11: imported stops",
+                 title: String(localized: "Lining up imported stops and trips"),
+                 work: .store { context in
+                     let report = try SwiftDataTimelineRepository(modelContext: context).repairImportedHistory()
+                     LaunchLog.logger.notice("Imported history: \(report.silencesGivenToStops) silences given to stops, \(report.staysFitToTrips) stays fit to trips, \(report.overlapsTrimmed) overlaps trimmed")
+                 }),
             // Last, as it always ran: the rebuild leaves imported and reviewed items alone,
             // so it has to see the origins and answers the steps above settle.
             Step(version: 3, logName: "Upgrade 3: long trips",

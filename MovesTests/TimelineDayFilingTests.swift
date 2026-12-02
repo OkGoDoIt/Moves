@@ -281,8 +281,8 @@ final class TimelineDayFilingTests: XCTestCase {
 
     func testUpgradeNineRunsTheDayRepairsBeforeTheTripRebuild() {
         let plan = TimelineSchemaUpgrader.steps(from: 8)
-        XCTAssertEqual(plan.map(\.version), [9, 9, 10])
-        XCTAssertEqual(TimelineSchemaUpgrader.currentVersion, 10)
+        XCTAssertEqual(plan.map(\.version), [9, 9, 10, 11])
+        XCTAssertEqual(TimelineSchemaUpgrader.currentVersion, 11)
         let fromZero = TimelineSchemaUpgrader.steps(from: 0)
         guard case .longTrips = fromZero.last?.work else { return XCTFail("The trip rebuild must stay last") }
     }
