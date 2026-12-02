@@ -610,10 +610,10 @@ final class MapCoverageRendererTests: XCTestCase {
         // A rebuilt index invalidates every bitmap.
         controller.adopt(MapActivityIndex())
         XCTAssertNil(controller.cachedRaster(for: update(base)))
-        // So does a memory warning.
+        // So does a memory warning, which reaches owners as a release of rebuildable memory.
         controller.remember(raster, for: controller.rasterKey(for: update(base)))
         XCTAssertNotNil(controller.cachedRaster(for: update(base)))
-        NotificationCenter.default.post(name: UIApplication.didReceiveMemoryWarningNotification, object: nil)
+        NotificationCenter.default.post(name: .movesReleaseRebuildableMemory, object: MemoryRelief.Reason.memoryWarning)
         XCTAssertNil(controller.cachedRaster(for: update(base)))
     }
 

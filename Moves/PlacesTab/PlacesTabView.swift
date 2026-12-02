@@ -7,9 +7,13 @@ import SwiftUI
 /// Places tab: learned places grouped by country → city, plus unassigned suggestions.
 struct PlacesTabView: View {
     @Environment(\.modelContext) private var modelContext
+    @Environment(\.scenePhase) private var scenePhase
     @EnvironmentObject private var rootController: MovesRootController
 
     @State private var index = PlacesIndex()
+    /// Saves while the app is away (the stay rebuild after each batch of fixes) wait for its
+    /// return instead of reading the whole history in the background.
+    @State private var needsRebuildOnReturn = false
     /// One for the tab's life: only its last known fix is read, for distances.
     @State private var locationManager = CLLocationManager()
     @State private var path = NavigationPath()
@@ -73,7 +77,18 @@ struct PlacesTabView: View {
             rebuild()
             openRequestedPlace()
         }
-        .onReceive(placeChanges) { _ in rebuild() }
+        .onReceive(placeChanges) { _ in
+            if scenePhase == .background {
+                needsRebuildOnReturn = true
+            } else {
+                rebuild()
+            }
+        }
+        .onChange(of: scenePhase) { _, phase in
+            guard phase == .active, needsRebuildOnReturn else { return }
+            needsRebuildOnReturn = false
+            rebuild()
+        }
         .onChange(of: index.sort) { _, _ in index.refilter() }
         .onChange(of: index.query) { _, _ in index.refilter() }
         .onChange(of: index.snapshot.placeCount) { _, _ in

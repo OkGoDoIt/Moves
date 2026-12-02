@@ -93,6 +93,10 @@ struct ExplorationCountryResolver: Sendable {
         return try Self(data: Data(contentsOf: url))
     }
 
+    /// The bundled borders, read once for the process. Decoded they take more than ten
+    /// megabytes, so the day filing and Insights share this copy.
+    static let shared: ExplorationCountryResolver? = try? bundled()
+
     func country(at coordinate: CLLocationCoordinate2D) -> ExplorationCountry? {
         guard coordinate.latitude.isFinite, coordinate.longitude.isFinite else { return nil }
         let longitude = FogRasterV1.normalizedLongitude(coordinate.longitude)

@@ -240,6 +240,7 @@ private final class MovesRuntime: ObservableObject {
         MovesAppShortcuts.updateAppShortcutParameters()
         if !ProcessInfo.processInfo.isRunningUnitTests {
             Task(priority: .utility) { await DiagnosticsLog.shared.start() }
+            MemoryRelief.start()
             TimelineSchemaUpgrader.runIfNeeded(container: container)
             TimelineSchemaUpgrader.removeRejectedPhotoStaysIfAny(container: container)
             // Takes what was retired before this launch; rows this launch retires wait
@@ -319,6 +320,7 @@ private struct MovesRunningContent: View {
         }
         .modelContainer(sharedModelContainer)
         .onChange(of: scenePhase) { _, newPhase in
+            MemoryRelief.sceneChanged(isBackground: newPhase == .background, isActive: newPhase == .active)
             importQueue.sceneChanged(newPhase)
             photoLibraryController.sceneChanged(isActive: newPhase == .active)
             // Leaving and returning are when the log is most worth having on disk.

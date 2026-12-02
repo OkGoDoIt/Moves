@@ -84,7 +84,7 @@ enum PlaceTimeZone {
         return north * north + (east * scale) * (east * scale)
     }
 
-    private static let countryResolver: ExplorationCountryResolver? = try? ExplorationCountryResolver.bundled()
+    private static var countryResolver: ExplorationCountryResolver? { ExplorationCountryResolver.shared }
 
     // MARK: Cache
 

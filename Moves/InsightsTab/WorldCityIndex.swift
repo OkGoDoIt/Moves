@@ -272,9 +272,9 @@ enum VisitGeography {
     }
 }
 
-/// Immutable bundled lookup, initialized on the Insights aggregation worker only when needed.
+/// Immutable bundled lookup, shared with the day filing and read once for the process.
 enum OfflineVisitGeography {
-    static let resolver = try? ExplorationCountryResolver.bundled()
+    static var resolver: ExplorationCountryResolver? { ExplorationCountryResolver.shared }
 
     static func country(latitude: Double?, longitude: Double?) -> String? {
         guard let latitude, let longitude,

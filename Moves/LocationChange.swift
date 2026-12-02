@@ -2082,6 +2082,8 @@ final class MovesLocationCaptureManager: NSObject, ObservableObject, LocationCap
             )
         }
         deliveredFixesSinceHeartbeat = 0
+        // Pages freed by background work still count against the app until handed back.
+        if appState == "background" { MemoryRelief.trimWhileAway() }
     }
 
     /// Runs for the life of the process. It only writes log lines, and it does not keep the

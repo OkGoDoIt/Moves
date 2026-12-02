@@ -198,6 +198,12 @@ enum DayMapRouteCache {
         keysInUseOrder.removeAll { $0 == key }
         keysInUseOrder.append(key)
     }
+
+    /// Away from the screen; the shown day's routes stay on the live map and pages rebuild theirs.
+    static func removeAll() {
+        entries.removeAll()
+        keysInUseOrder.removeAll()
+    }
 }
 
 // MARK: - Model
@@ -1296,6 +1302,12 @@ final class TimelineMapSnapshotPool {
 
     func resume() {
         isSuspended = false
+    }
+
+    /// Drops finished base maps and page images. Pages already showing keep their own image.
+    func releaseCaches() {
+        cache.removeAllObjects()
+        images.removeAllObjects()
     }
 
     func snapshot(options: MKMapSnapshotter.Options, styleKey: Int) async throws -> MKMapSnapshotter.Snapshot {

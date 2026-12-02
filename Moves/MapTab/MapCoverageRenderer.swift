@@ -823,7 +823,7 @@ final class MapCoverageController {
     @ObservationIgnored private var deferredBuild: Task<Void, Never>?
     @ObservationIgnored private var countsCache: (key: SubsetKey, counts: (tracks: Int, stays: Int))?
     @ObservationIgnored private var rasterCache: [(key: RasterKey, raster: MapCoverageRaster)] = []
-    @ObservationIgnored private var memoryWarning: NSObjectProtocol?
+    @ObservationIgnored private var memoryRelief: NSObjectProtocol?
     nonisolated private static let log = Logger(subsystem: MovesAppIdentity.bundleIdentifier, category: "MapCoverage")
     /// Finished bitmaps kept for panning back or switching layers back, by total size.
     static let rasterCacheBytes = 48 * 1_048_576
@@ -1084,12 +1084,33 @@ final class MapCoverageController {
 
     init(tileDirectory: URL = MapTileDatabase.defaultDirectory) {
         self.tileDirectory = tileDirectory
-        memoryWarning = NotificationCenter.default.addObserver(
-            forName: UIApplication.didReceiveMemoryWarningNotification,
+        memoryRelief = NotificationCenter.default.addObserver(
+            forName: .movesReleaseRebuildableMemory,
             object: nil,
-            queue: .main
-        ) { [weak self] _ in
-            MainActor.assumeIsolated { self?.rasterCache.removeAll() }
+            queue: nil
+        ) { [weak self] notification in
+            let reason = notification.object as? MemoryRelief.Reason ?? .memoryWarning
+            MainActor.assumeIsolated { self?.releaseRebuildable(reason: reason) }
+        }
+    }
+
+    /// Keeps the bitmap on screen, so coming back shows the same map at once, and drops what
+    /// the next draw can rebuild: other bitmaps, the filtered and counted ranges, loose days.
+    /// In the background the tile connections close too (they reopen on the next draw), and
+    /// the in-memory index goes (the saved copy loads again).
+    func releaseRebuildable(reason: MemoryRelief.Reason) {
+        rasterCache.removeAll()
+        subsetCache = nil
+        countsCache = nil
+        loose = nil
+        guard reason == .background else { return }
+        if syncTask == nil, renderTask == nil {
+            tileStores = nil
+        }
+        if !Self.usesTiles, indexTask == nil, index != nil {
+            index = nil
+            builtRevision = nil
+            hasTriedSavedIndex = false
         }
     }
 

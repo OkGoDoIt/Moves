@@ -1050,6 +1050,32 @@ final class PlacesIndex {
     private var builtAt = Date.distantPast
     @ObservationIgnored
     private var ingested: (known: [PlacesKnownRecord], visits: [PlacesVisitRecord], userCoordinate: CLLocationCoordinate2D?)?
+    /// Where the rows came from, so a sort or search after `releaseRebuildable()` reads them again.
+    @ObservationIgnored
+    private var lastContainer: ModelContainer?
+    @ObservationIgnored
+    private var lastUserCoordinate: CLLocationCoordinate2D?
+    @ObservationIgnored
+    private var memoryRelief: NSObjectProtocol?
+
+    init() {
+        memoryRelief = NotificationCenter.default.addObserver(
+            forName: .movesReleaseRebuildableMemory,
+            object: nil,
+            queue: nil
+        ) { [weak self] notification in
+            guard notification.object as? MemoryRelief.Reason == .background else { return }
+            MainActor.assumeIsolated { self?.releaseRebuildable() }
+        }
+    }
+
+    /// Away from the screen: the grouped snapshot stays for an instant return, the copied
+    /// rows go. The next reload reads them again.
+    func releaseRebuildable() {
+        guard let ingested else { return }
+        lastUserCoordinate = ingested.userCoordinate ?? lastUserCoordinate
+        self.ingested = nil
+    }
 
     /// Copies SwiftData rows into sendable records, then groups off-main.
     func ingest(
@@ -1079,6 +1105,8 @@ final class PlacesIndex {
     /// the whole history on the main context and copied it into records there, while
     /// the tab sat in the background behind Timeline or Map.
     func reload(container: ModelContainer, userCoordinate: CLLocationCoordinate2D? = nil) {
+        lastContainer = container
+        let userCoordinate = userCoordinate ?? (ingested == nil ? lastUserCoordinate : nil)
         loadGeneration += 1
         let load = loadGeneration
         let current = ingested.map { (known: $0.known, visits: $0.visits) }
@@ -1113,7 +1141,10 @@ final class PlacesIndex {
 
     /// Re-applies `query` and `sort` to the last ingested rows, so typing never copies SwiftData again.
     func refilter() {
-        guard let ingested else { return }
+        guard let ingested else {
+            if let lastContainer { reload(container: lastContainer) }
+            return
+        }
         rebuild(
             knownRecords: ingested.known,
             visitRecords: ingested.visits,

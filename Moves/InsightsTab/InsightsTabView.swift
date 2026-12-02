@@ -9,7 +9,11 @@ struct InsightsTabView: View {
     @EnvironmentObject private var health: HealthSummaryStore
     @Environment(\.modelContext) private var modelContext
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.scenePhase) private var scenePhase
     @State private var store = InsightsStore()
+    /// Saves while the app is away wait for its return instead of reading the whole
+    /// history in the background.
+    @State private var needsReloadOnReturn = false
     @State private var path = NavigationPath()
     @State private var isShowingYearReview = false
     @State private var connectionsSnapshot: MovesStatisticsSnapshot?
@@ -113,7 +117,18 @@ struct InsightsTabView: View {
             applyRequestedTrip()
             openTripsListIfRequested()
         }
-        .onReceive(timelineChanges) { _ in reload() }
+        .onReceive(timelineChanges) { _ in
+            if scenePhase == .background {
+                needsReloadOnReturn = true
+            } else {
+                reload()
+            }
+        }
+        .onChange(of: scenePhase) { _, phase in
+            guard phase == .active, needsReloadOnReturn else { return }
+            needsReloadOnReturn = false
+            reload()
+        }
         .onChange(of: store.period) { _, _ in store.reloadCurrentPeriod(now: .now, calendar: calendar) }
         .onChange(of: rootController.requestedTripID) { _, _ in applyRequestedTrip() }
         .onChange(of: rootController.shouldOpenTripsList) { _, _ in
@@ -802,23 +817,54 @@ final class InsightsStore {
     private var readHolds = 0
     @ObservationIgnored
     private var heldReload: ModelContainer?
+    /// True once the copied rows were let go; the next snapshot reads them again.
+    @ObservationIgnored
+    private var recordsReleased = false
+    @ObservationIgnored
+    private var lastContainer: ModelContainer?
+    @ObservationIgnored
+    private var memoryRelief: NSObjectProtocol?
 
     init(now: Date = .now, calendar: Calendar = .autoupdatingCurrent) {
         let year = calendar.component(.year, from: now)
         let initial = InsightsPeriod.year(year)
         period = initial
         snapshot = .empty(period: initial, availableYears: [year])
+        memoryRelief = NotificationCenter.default.addObserver(
+            forName: .movesReleaseRebuildableMemory,
+            object: nil,
+            queue: nil
+        ) { [weak self] notification in
+            let reason = notification.object as? MemoryRelief.Reason ?? .memoryWarning
+            MainActor.assumeIsolated { self?.releaseRebuildable(reason: reason) }
+        }
+    }
+
+    /// Keeps the snapshot on screen and drops the other periods' snapshots. In the background
+    /// the copied rows go too; the next reload or period change reads them again.
+    func releaseRebuildable(reason: MemoryRelief.Reason) {
+        if let snapshotKey, let shown = cache[snapshotKey] {
+            cache = [snapshotKey: shown]
+        } else {
+            cache.removeAll()
+        }
+        guard reason == .background, hasLoaded, !records.isEmpty else { return }
+        records = []
+        recordsReleased = true
     }
 
     /// Re-reads the store. Never touches a model on the main actor.
     func reload(container: ModelContainer, now: Date = .now, calendar: Calendar = .autoupdatingCurrent) {
+        lastContainer = container
         guard readHolds == 0 else {
             heldReload = container
             return
         }
         loadGeneration += 1
         let load = loadGeneration
-        let current = hasLoaded ? InsightsSource(days: records, hasRecordedActivity: hasRecordedActivity) : nil
+        let current = hasLoaded && !recordsReleased
+            ? InsightsSource(days: records, hasRecordedActivity: hasRecordedActivity)
+            : nil
         isComputing = true
         readsInFlight += 1
         Task.detached(priority: .userInitiated) {
@@ -879,8 +925,9 @@ final class InsightsStore {
         if hasRecordedActivity != source.hasRecordedActivity {
             hasRecordedActivity = source.hasRecordedActivity
         }
-        if daysChanged {
+        if daysChanged || recordsReleased {
             records = source.days
+            recordsReleased = false
             cache.removeAll()
         }
         reloadCurrentPeriod(now: now, calendar: calendar)
@@ -898,6 +945,11 @@ final class InsightsStore {
                 snapshotKey = key
             }
             isComputing = false
+            return
+        }
+        if recordsReleased, let lastContainer {
+            // The rows were let go in the background; read them again, which ends back here.
+            reload(container: lastContainer, now: now, calendar: calendar)
             return
         }
 
