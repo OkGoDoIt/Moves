@@ -117,6 +117,50 @@ struct PlaceNamingChipRow: View {
     }
 }
 
+/// The one-tap labels (Home, Work, Gym, and any of the person's own categories) shown
+/// above the nearby names wherever a place is named.
+struct PlaceLabelChipRow: View {
+    let options: [String]
+    var selected: String?
+    var hint: String
+    var onPick: (String) -> Void
+
+    static let presets = [KnownPlaceCategory.home.title, KnownPlaceCategory.work.title, KnownPlaceCategory.gym.title]
+
+    var body: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                ForEach(options, id: \.self) { option in
+                    PlaceChip(
+                        title: option,
+                        systemImage: KnownPlaceCategory(title: option)?.symbolName,
+                        isSelected: selected.map { $0.caseInsensitiveCompare(option) == .orderedSame } ?? false
+                    ) {
+                        onPick(option)
+                    }
+                    .accessibilityHint(hint)
+                }
+            }
+        }
+        .scrollClipDisabled()
+    }
+}
+
+/// The small heading over each part of a naming form ("Name", "This is", "Nearby").
+struct PlaceFormCaption: View {
+    let title: String
+
+    init(_ title: String) {
+        self.title = title
+    }
+
+    var body: some View {
+        Text(title)
+            .font(.system(.caption, design: .rounded).weight(.semibold))
+            .foregroundStyle(.secondary)
+    }
+}
+
 /// Choose a Place: everything nearby, the person's own places first, with search.
 struct PlaceChoiceSheet: View {
     @Environment(\.dismiss) private var dismiss

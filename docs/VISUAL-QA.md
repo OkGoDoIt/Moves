@@ -93,3 +93,23 @@ status line ("used" in place of "added") and stacked paused buttons, which were
 changed after the last screenshots; the simulators were needed elsewhere. The
 time-remaining text needs more than two steps to appear and was not seen with
 4,000 photos. Evidence is under `docs/qa/2026-11-25/`.
+
+## December 2 record: naming a stay from the timeline
+
+The stay page opened from the timeline now uses the Places tab's naming form (Name,
+This is, Nearby with More) for every stay, not only unnamed ones, and says which
+saved place the stay counts toward. Inspected on iPhone 17 (iOS 27.0, the else
+branch G17 uses) with demo history:
+
+| Flow | Observed result |
+|---|---|
+| Stay with no saved place | Name, labels with icons, and nearby chips; no saved-place line. |
+| Tap a nearby chip | Stay renamed, Undo pill shown, chip checked, "Gyeongbokgung Palace · 1 visit ›" appears. |
+| Saved place with two visits, type a new name | "Renames this visit only. Gyeongbokgung Palace keeps its 1 other visit." Done saved it as its own place; the other stay kept its name. |
+| Saved-place line | Opens that place's page inside the timeline. |
+| Accessibility Large text | Saved-place line wraps and keeps its count; label chips scroll under the card edge. |
+
+Not inspected: a small phone, landscape, the iOS 27.1 arrangement layout, and dark
+appearance; one simulator was shared with other sessions. The Name field cuts off a
+long name at the largest text sizes, as it did before. Evidence is under
+`docs/qa/2026-12-02-visit-naming/`.

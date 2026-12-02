@@ -22,6 +22,11 @@ struct NearbyPlaceCandidate: Identifiable, Equatable {
     /// Apple's point-of-interest category (`MKPointOfInterestCategory.rawValue`) for a
     /// search hit, or the stored `KnownPlace.category` for a learned place.
     var category: String? = nil
+
+    /// The candidate id of a learned place, so a view can mark the one a stay belongs to.
+    static func knownPlaceID(_ id: UUID) -> String {
+        "known-\(id.uuidString)"
+    }
 }
 
 /// A map search result that tests can inject without calling `MKLocalSearch`.

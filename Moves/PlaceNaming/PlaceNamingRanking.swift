@@ -101,7 +101,7 @@ enum PlaceNamingRanking {
             guard meters <= radius else { return nil }
             return RankedKnown(
                 candidate: NearbyPlaceCandidate(
-                    id: "known-\(place.id.uuidString)",
+                    id: NearbyPlaceCandidate.knownPlaceID(place.id),
                     name: name,
                     subtitle: place.locality,
                     distanceMeters: meters,

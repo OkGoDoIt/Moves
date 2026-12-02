@@ -106,9 +106,7 @@ struct PlaceConfirmForm: View {
 
     private var nameField: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(String(localized: "Name"))
-                .font(.system(.caption, design: .rounded).weight(.semibold))
-                .foregroundStyle(.secondary)
+            PlaceFormCaption(String(localized: "Name"))
             // Wraps instead of cutting a long name off, at large text sizes especially.
             TextField(String(localized: "Name this place"), text: typedName, axis: .vertical)
                 .lineLimit(1...4)
@@ -137,32 +135,18 @@ struct PlaceConfirmForm: View {
 
     private var labelChips: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(String(localized: "This is"))
-                .font(.system(.caption, design: .rounded).weight(.semibold))
-                .foregroundStyle(.secondary)
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) {
-                    ForEach(labelOptions, id: \.self) { option in
-                        PlaceChip(
-                            title: option,
-                            systemImage: KnownPlaceCategory(title: option)?.symbolName,
-                            isSelected: false
-                        ) {
-                            confirm(label: option)
-                        }
-                        .accessibilityHint(String(localized: "Confirms this place"))
-                    }
-                }
-            }
-            .scrollClipDisabled()
+            PlaceFormCaption(String(localized: "This is"))
+            PlaceLabelChipRow(
+                options: labelOptions,
+                hint: String(localized: "Confirms this place"),
+                onPick: { confirm(label: $0) }
+            )
         }
     }
 
     private var nearbyChips: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(String(localized: "Nearby"))
-                .font(.system(.caption, design: .rounded).weight(.semibold))
-                .foregroundStyle(.secondary)
+            PlaceFormCaption(String(localized: "Nearby"))
             PlaceNamingChipRow(
                 model: namingModel,
                 coordinate: cluster.coordinate,
@@ -232,7 +216,7 @@ struct PlaceConfirmForm: View {
     }
 
     private var labelOptions: [String] {
-        let presets = [KnownPlaceCategory.home.title, KnownPlaceCategory.work.title, KnownPlaceCategory.gym.title]
+        let presets = PlaceLabelChipRow.presets
         let extras = extraCategories.filter { extra in
             !presets.contains { $0.caseInsensitiveCompare(extra) == .orderedSame }
         }

@@ -33,6 +33,8 @@ struct PlaceMapDetailView: View {
     @State private var isDeleting = false
     @State private var deleteErrorMessage = ""
     @State private var isShowingDeleteError = false
+    /// Stays on the timeline under this stay's learned place, this one included.
+    @State private var savedPlaceVisitCount: Int?
 
     init(place: VisitPlace) {
         self.place = place
@@ -52,7 +54,7 @@ struct PlaceMapDetailView: View {
                 MovesDetailArrangement {
                     placeMap
                 } controls: {
-                    placeControls(includesNamingCard: true)
+                    placeControls
                 }
             } else if LandscapeLayoutSettings.usesSplitLayout(proxy.size) {
                 LandscapeSplitView {
@@ -64,7 +66,7 @@ struct PlaceMapDetailView: View {
                                 Spacer()
                                 LandscapePaneSideButton()
                             }
-                            placeControls(includesNamingCard: true)
+                            placeControls
                         }
                         .padding(12)
                     }
@@ -75,15 +77,8 @@ struct PlaceMapDetailView: View {
                 .safeAreaPadding(.bottom, 8)
             } else {
                 placeMap
-                    .overlay(alignment: .top) {
-                        if needsName {
-                            namingCard
-                                .padding(.horizontal, 12)
-                                .padding(.top, 8)
-                        }
-                    }
                     .safeAreaBar(edge: .bottom, spacing: 0) {
-                        placeControls(includesNamingCard: false)
+                        placeControls
                             .detailMapOverlayChrome(bottomInset: proxy.safeAreaInsets.bottom)
                     }
             }
@@ -93,10 +88,15 @@ struct PlaceMapDetailView: View {
         .onChange(of: focusedField) { previous, _ in
             // Name and remarks save when the field is left; the Undo pill takes a name back.
             switch previous {
-            case .name: saveLabel()
+            case .name:
+                saveLabel()
+                namingModel.fieldQuery = ""
             case .remarks: saveComment()
             case nil: break
             }
+        }
+        .task(id: place.knownPlace?.id) {
+            savedPlaceVisitCount = countSavedPlaceVisits()
         }
         .onChange(of: Self.currentName(of: place)) { _, name in
             if focusedField != .name { draftLabel = name ?? "" }
@@ -190,99 +190,96 @@ struct PlaceMapDetailView: View {
         return "\(arrival) – \(left) · \(duration)"
     }
 
-    /// Nearby names first; one tap names the stay.
-    private var namingCard: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 6) {
-                Image(systemName: "pencil")
-                    .font(.system(size: 12, weight: .bold))
-                    .foregroundStyle(MovesPalette.place)
-                Text(String(localized: "Name this place"))
-                    .font(.system(size: 15, weight: .semibold, design: .rounded))
-                Spacer(minLength: 0)
-                Button(String(localized: "Type a name")) {
-                    focusedField = .name
-                }
-                .font(.system(size: 13, weight: .semibold, design: .rounded))
-                .buttonStyle(.plain)
-                .foregroundStyle(MovesPalette.place)
-            }
-            PlaceNamingChipRow(
-                model: namingModel,
-                coordinate: place.coordinate,
-                accuracy: place.horizontalAccuracy,
-                onPick: { candidate in
-                    // The pick is the name now, so leaving the field has nothing left to save.
-                    draftLabel = candidate.name
-                    editController?.applyCandidate(candidate, to: place)
-                    focusedField = nil
-                },
-                onUseTyped: { text in
-                    draftLabel = text
-                    saveLabel()
-                    focusedField = nil
-                }
-            )
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .panelSurface()
-    }
-
-    private func placeControls(includesNamingCard: Bool) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-                if needsName && includesNamingCard {
-                    namingCard
-                }
-
-                Text(placeTitle)
-                    .font(.system(size: 18, weight: .bold, design: .rounded))
-                    .lineLimit(2)
-                Text(stayText)
-                    .font(.system(size: 13, weight: .semibold, design: .rounded))
-                    .foregroundStyle(Color.primary.opacity(0.75))
-
-                if let autoLabel = place.autoLabel, autoLabel != placeTitle {
-                    Text(autoLabel)
-                        .font(.system(size: 12, weight: .semibold, design: .rounded))
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                }
-
-                TextField(needsName ? place.displayTitle : String(localized: "Name"), text: $draftLabel)
-                    .textInputAutocapitalization(.words)
-                    .autocorrectionDisabled()
-                    .submitLabel(.done)
-                    .focused($focusedField, equals: .name)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 8)
-                    .background(
-                        RoundedRectangle(cornerRadius: 10, style: .continuous)
-                            .fill(MovesPalette.textFieldBackground.opacity(0.92))
-                    )
-                    .onSubmit { focusedField = nil }
-                    .onChange(of: draftLabel) { _, text in
-                        // While naming, what is typed narrows the nearby chips above.
-                        if needsName, focusedField == .name { namingModel.fieldQuery = text }
+    /// The same naming form as the Places tab: name, one-tap labels, nearby names, and
+    /// the saved place this stay counts toward. Every pick names this stay only.
+    private var placeControls: some View {
+        VStack(alignment: .leading, spacing: 12) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(stayText)
+                        .font(.system(.subheadline, design: .rounded).weight(.semibold))
+                        .foregroundStyle(Color.primary.opacity(0.8))
+                    if let autoLabel = PlaceDisplayNamer.meaningful(place.autoLabel), autoLabel != placeTitle {
+                        Text(autoLabel)
+                            .font(.system(.footnote, design: .rounded).weight(.medium))
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
                     }
-                    .accessibilityLabel(String(localized: "Place name"))
+                }
 
-                HStack(spacing: 8) {
-                    ForEach([String(localized: "Home"), String(localized: "Work"), String(localized: "Gym")], id: \.self) { label in
-                        QuickLabelButton(label: label) {
+                VStack(alignment: .leading, spacing: 6) {
+                    PlaceFormCaption(needsName ? String(localized: "Name this place") : String(localized: "Name"))
+                    TextField(needsName ? place.displayTitle : String(localized: "Name"), text: $draftLabel)
+                        .font(.system(.body, design: .rounded))
+                        .textInputAutocapitalization(.words)
+                        .autocorrectionDisabled()
+                        .submitLabel(.done)
+                        .focused($focusedField, equals: .name)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 10)
+                        .background(
+                            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                .fill(MovesPalette.textFieldBackground.opacity(0.92))
+                        )
+                        .onSubmit { focusedField = nil }
+                        .onChange(of: draftLabel) { _, text in
+                            // What is typed narrows the nearby names below.
+                            guard focusedField == .name else { return }
+                            namingModel.fieldQuery = text == Self.currentName(of: place) ? "" : text
+                        }
+                        .accessibilityLabel(String(localized: "Place name"))
+                    savedPlaceLine
+                }
+
+                VStack(alignment: .leading, spacing: 8) {
+                    PlaceFormCaption(String(localized: "This is"))
+                    PlaceLabelChipRow(
+                        options: PlaceLabelChipRow.presets,
+                        selected: Self.currentName(of: place),
+                        hint: String(localized: "Names this visit"),
+                        onPick: { label in
                             draftLabel = label
                             saveLabel()
+                            focusedField = nil
                         }
-                    }
+                    )
+                    // Inside the panel the chips scroll under its edge, not past it.
+                    .clipped()
+                }
+
+                VStack(alignment: .leading, spacing: 8) {
+                    PlaceFormCaption(String(localized: "Nearby"))
+                    PlaceNamingChipRow(
+                        model: namingModel,
+                        coordinate: place.coordinate,
+                        accuracy: place.horizontalAccuracy,
+                        selectedID: selectedNearbyID,
+                        onPick: { candidate in
+                            defer { focusedField = nil }
+                            guard candidate.id != selectedNearbyID else {
+                                draftLabel = Self.currentName(of: place) ?? ""
+                                return
+                            }
+                            // The pick is the name now, so leaving the field has nothing left to save.
+                            draftLabel = candidate.name
+                            editController?.applyCandidate(candidate, to: place)
+                        },
+                        onUseTyped: { text in
+                            draftLabel = text
+                            saveLabel()
+                            focusedField = nil
+                        }
+                    )
                 }
 
                 TextField(String(localized: "Remarks"), text: $draftComment, axis: .vertical)
                     .textInputAutocapitalization(.sentences)
                     .lineLimit(1...4)
                     .focused($focusedField, equals: .remarks)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 8)
+                    .font(.system(.body, design: .rounded))
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 10)
                     .background(
-                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        RoundedRectangle(cornerRadius: 12, style: .continuous)
                             .fill(MovesPalette.textFieldBackground.opacity(0.92))
                     )
                     .accessibilityLabel(String(localized: "Place remarks"))
@@ -295,6 +292,73 @@ struct PlaceMapDetailView: View {
                 Button(String(localized: "Done")) { focusedField = nil }
             }
         }
+    }
+
+    /// Under the name: the saved place this stay counts toward, which opens that place.
+    /// While a different name is typed it says the saved place stays as it is.
+    @ViewBuilder
+    private var savedPlaceLine: some View {
+        if let known = place.knownPlace, let count = savedPlaceVisitCount {
+            if isTypingNewName(for: known), count > 1 {
+                Label {
+                    Text("Renames this visit only. \(known.name) keeps its ^[\(count - 1) other visit](inflect: true).")
+                } icon: {
+                    Image(systemName: "info.circle")
+                }
+                .font(.system(.footnote, design: .rounded).weight(.medium))
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            } else {
+                NavigationLink {
+                    PlaceDetailView(placeID: known.id)
+                } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: KnownPlaceCategory(stored: known.category)?.symbolName ?? "mappin.and.ellipse")
+                            .foregroundStyle(MovesPalette.place)
+                        // Wraps rather than cutting off the visit count at large text sizes.
+                        Text("\(known.name) · ^[\(count) visit](inflect: true)")
+                            .foregroundStyle(Color.primary.opacity(0.8))
+                            .multilineTextAlignment(.leading)
+                            .fixedSize(horizontal: false, vertical: true)
+                        Image(systemName: "chevron.right")
+                            .font(.system(.caption2, design: .rounded).weight(.bold))
+                            .foregroundStyle(.tertiary)
+                    }
+                    .font(.system(.footnote, design: .rounded).weight(.medium))
+                    .frame(minHeight: 28)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityHint(String(localized: "Opens this place"))
+            }
+        }
+    }
+
+    /// The nearby chip that is this stay now: its saved place, or the Apple place it was
+    /// named after (that chip keeps Apple's id until the list loads again).
+    private var selectedNearbyID: String? {
+        let chips = namingModel.chips
+        if let known = place.knownPlace {
+            let knownID = NearbyPlaceCandidate.knownPlaceID(known.id)
+            if chips.contains(where: { $0.id == knownID }) { return knownID }
+        }
+        guard let name = Self.currentName(of: place) else { return nil }
+        let key = PlaceDisplayNamer.folded(name)
+        return chips.first { PlaceDisplayNamer.folded($0.name) == key }?.id
+    }
+
+    /// Whether the Name field holds a name other than the saved place's.
+    private func isTypingNewName(for known: KnownPlace) -> Bool {
+        guard focusedField == .name, let typed = PlaceDisplayNamer.meaningful(draftLabel) else { return false }
+        return PlaceDisplayNamer.folded(typed) != PlaceDisplayNamer.folded(known.name)
+    }
+
+    private func countSavedPlaceVisits() -> Int? {
+        guard let identifier = place.knownPlace?.id else { return nil }
+        let descriptor = FetchDescriptor<VisitPlace>(
+            predicate: #Predicate { $0.knownPlace?.id == identifier && $0.dayTimeline != nil }
+        )
+        return try? modelContext.fetchCount(descriptor)
     }
 
     /// Names the stay through the same correction path as the timeline, so it learns the
@@ -355,17 +419,6 @@ struct PlaceMapDetailView: View {
             deleteErrorMessage = error.localizedDescription
             isShowingDeleteError = true
         }
-    }
-}
-
-struct QuickLabelButton: View {
-    let label: String
-    var action: () -> Void
-
-    var body: some View {
-        Button(label, action: action)
-            .buttonStyle(.bordered)
-            .font(.system(size: 12, weight: .semibold, design: .rounded))
     }
 }
 
