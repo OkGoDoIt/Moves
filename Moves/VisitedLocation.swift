@@ -2936,9 +2936,17 @@ final class SwiftDataTimelineRepository: TimelineRepository {
             places = try placesArriving(from: windowStart.addingTimeInterval(-36 * 60 * 60), through: placesThrough)
             let clamped = inferred.flatMap { split($0, aroundFarPlaces: places) }
 
-            for stay in clamped {
+            for (index, stay) in clamped.enumerated() {
                 if let match = matchingPlace(for: stay, among: places, samples: evidence.samples) {
-                    try extend(match, toCover: stay, among: places, evidence: evidence)
+                    // Two stays can match one open stop: one that ended, then the one still
+                    // going. Closing it for the first only for the second to reopen it
+                    // writes nil over nil, which dirties the row and saved every pass.
+                    let staysOpen = match.departureDate == nil && stay.departureDate != nil
+                        && clamped[(index + 1)...].contains { later in
+                            later.departureDate == nil
+                                && matchingPlace(for: later, among: places, samples: evidence.samples) === match
+                        }
+                    try extend(match, toCover: stay, among: places, evidence: evidence, staysOpen: staysOpen)
                 } else if !wasRemoved(stay, spans: removedSpans) {
                     let created = try makePlace(for: stay, among: places)
                     places.append(created)
@@ -3810,7 +3818,8 @@ final class SwiftDataTimelineRepository: TimelineRepository {
         _ place: VisitPlace,
         toCover stay: SampleStay,
         among places: [VisitPlace],
-        evidence: StopRebuildEvidence
+        evidence: StopRebuildEvidence,
+        staysOpen: Bool = false
     ) throws {
         // Times the person set, and history they brought in, are not reconstructions.
         guard place.origin == .sensor else { return }
@@ -3840,7 +3849,9 @@ final class SwiftDataTimelineRepository: TimelineRepository {
         }
 
         let nextDifferent = nextDifferentPlace(after: place, among: places)
-        if let stayEnd = stay.departureDate {
+        if staysOpen {
+            // A later stay in this pass keeps the stop open; its own call decides the end.
+        } else if let stayEnd = stay.departureDate {
             var capped = stayEnd
             if let next = nextDifferent {
                 capped = min(capped, next.arrivalDate)

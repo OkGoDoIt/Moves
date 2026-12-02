@@ -208,22 +208,30 @@ struct ImportedHistoryRepair {
     /// stays the earlier ends when the later begins.
     private func trimOverlaps(within range: DateInterval?) throws -> Int {
         var trimmed = 0
-        // Sorted here: the passes before changed times the fetch sorted on.
+        // Sorted here: the passes before changed times the fetch sorted on. Stops that begin
+        // together come longest first, so the outcome never hangs on the store's order.
         let closed = try liveVisits(within: range)
             .filter { $0.departureDate != nil }
-            .sorted { $0.arrivalDate < $1.arrivalDate }
+            .sorted {
+                if $0.arrivalDate != $1.arrivalDate { return $0.arrivalDate < $1.arrivalDate }
+                if $0.departureDate != $1.departureDate { return $0.departureDate! > $1.departureDate! }
+                return $0.id.uuidString < $1.id.uuidString
+            }
         for (a, b) in zip(closed, closed.dropFirst()) {
             guard let aEnd = a.departureDate, let bEnd = b.departureDate,
                   aEnd.timeIntervalSince(b.arrivalDate) > Self.overlapTolerance,
                   a.origin == .imported || b.origin == .imported
             else { continue }
             // Both begin together and one ends first: the longer one begins once the shorter ends.
-            if abs(b.arrivalDate.timeIntervalSince(a.arrivalDate)) < 1, bEnd <= aEnd,
-               !Self.isTouchedByPerson(a), a.origin != .sensor {
-                a.arrivalDate = bEnd
-                try refile(a)
-                trimmed += 1
-                continue
+            if abs(b.arrivalDate.timeIntervalSince(a.arrivalDate)) < 1 {
+                let (shorter, longer) = bEnd <= aEnd ? (b, a) : (a, b)
+                if let shorterEnd = shorter.departureDate,
+                   !Self.isTouchedByPerson(longer), longer.origin != .sensor {
+                    longer.arrivalDate = shorterEnd
+                    try refile(longer)
+                    trimmed += 1
+                    continue
+                }
             }
             if bEnd <= aEnd, b.arrivalDate > a.arrivalDate, a.origin != .sensor {
                 try resume(a, after: b)

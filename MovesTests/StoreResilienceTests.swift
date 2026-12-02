@@ -220,11 +220,26 @@ final class StoreResilienceTests: XCTestCase {
         let willSave = NotificationCenter.default.addObserver(forName: ModelContext.willSave, object: writerContext, queue: nil) { _ in
             guard currentPass >= 2 else { return }
             let stored = ModelContext(container)
+            let kinds = Dictionary(grouping: writerContext.changedModelsArray.map { String(describing: type(of: $0)) }, by: { $0 }).mapValues(\.count)
+            print("Pass \(currentPass) changed: \(kinds) inserted \(writerContext.insertedModelsArray.count) deleted \(writerContext.deletedModelsArray.count)")
             for model in writerContext.changedModelsArray {
                 if let place = model as? VisitPlace {
                     let id = place.id
                     let old = try? stored.fetch(FetchDescriptor<VisitPlace>(predicate: #Predicate { $0.id == id })).first
-                    print("Pass \(currentPass) stop \(id.uuidString.prefix(4)) origin=\(place.origin.rawValue) arrival \(String(describing: old?.arrivalDate))→\(place.arrivalDate) departure \(String(describing: old?.departureDate))→\(String(describing: place.departureDate)) review \(old?.reviewStateRaw ?? "-")→\(place.reviewStateRaw) day changed=\(old?.dayTimeline?.persistentModelID != place.dayTimeline?.persistentModelID)")
+                    print("Pass \(currentPass) stop \(id.uuidString.prefix(4)) label \(old?.userLabel ?? "-")→\(place.userLabel ?? "-") comment \(old?.comment ?? "-")→\(place.comment ?? "-") created \(String(describing: old?.createdAt))→\(place.createdAt) place \(old?.countryCode ?? "-")/\(old?.locality ?? "-")/\(old?.administrativeArea ?? "-")/\(old?.thoroughfare ?? "-")/\(old?.formattedAddress ?? "-")→\(place.countryCode ?? "-")/\(place.locality ?? "-")/\(place.administrativeArea ?? "-")/\(place.thoroughfare ?? "-")/\(place.formattedAddress ?? "-") photos \(old?.photoAttachments.count ?? -1)→\(place.photoAttachments.count) known \(old?.knownPlace?.id.uuidString.prefix(4) ?? "-")→\(place.knownPlace?.id.uuidString.prefix(4) ?? "-")")
+                } else if let sample = model as? LocationSample {
+                    print("Pass \(currentPass) fix \(sample.timestamp) move \(sample.moveSegment?.id.uuidString.prefix(4) ?? "-")")
+                } else if let day = model as? DayTimeline {
+                    print("Pass \(currentPass) day \(day.dayStart)")
+                } else if let known = model as? KnownPlace {
+                    print("Pass \(currentPass) known place \(known.id.uuidString.prefix(4)) \(known.name)")
+                }
+            }
+            for model in writerContext.changedModelsArray {
+                if let place = model as? VisitPlace {
+                    let id = place.id
+                    let old = try? stored.fetch(FetchDescriptor<VisitPlace>(predicate: #Predicate { $0.id == id })).first
+                    print("Pass \(currentPass) stop \(id.uuidString.prefix(4)) origin=\(place.origin.rawValue) arrival \(String(describing: old?.arrivalDate))→\(place.arrivalDate) departure \(String(describing: old?.departureDate))→\(String(describing: place.departureDate)) review \(old?.reviewStateRaw ?? "-")→\(place.reviewStateRaw) day changed=\(old?.dayTimeline?.persistentModelID != place.dayTimeline?.persistentModelID) at \(old?.latitude ?? 0),\(old?.longitude ?? 0)±\(old?.horizontalAccuracy ?? 0)→\(place.latitude),\(place.longitude)±\(place.horizontalAccuracy) auto \(old?.autoLabel ?? "-")→\(place.autoLabel ?? "-") hidden \(old?.isHiddenAsShortStop ?? false)→\(place.isHiddenAsShortStop) assignment \(old?.assignmentSourceRaw ?? "-")/\(old?.assignmentConfidence ?? -1)→\(place.assignmentSourceRaw)/\(place.assignmentConfidence) known changed=\(old?.knownPlace?.id != place.knownPlace?.id) moves in \(old?.incomingMoves.count ?? -1)→\(place.incomingMoves.count) out \(old?.outgoingMoves.count ?? -1)→\(place.outgoingMoves.count)")
                 } else if let move = model as? MoveSegment {
                     let id = move.id
                     let old = try? stored.fetch(FetchDescriptor<MoveSegment>(predicate: #Predicate { $0.id == id })).first

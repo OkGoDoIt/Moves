@@ -487,6 +487,43 @@ final class GoogleTimelineImporterTests: XCTestCase {
         XCTAssertEqual(try repository.repairImportedHistory().total, 0, "a second run finds nothing")
     }
 
+    /// Two imported stops that begin the same second (2018-08-02 in Roger's history): the
+    /// longer one begins once the shorter ends, whichever the store hands back first.
+    @MainActor
+    func testImportedStopsThatBeginTogetherEndTheOverlapInEitherOrder() throws {
+        let base = Date(timeIntervalSince1970: 1_533_171_696)
+        for shorterFirst in [true, false] {
+            let container = try makeInMemoryContainer()
+            let context = ModelContext(container)
+            let repository = SwiftDataTimelineRepository(modelContext: context)
+            func stop(minutes: Double, north: Double) throws -> VisitPlace {
+                let visit = VisitPlace(
+                    arrivalDate: base, departureDate: base.addingTimeInterval(minutes * 60),
+                    latitude: 37.77 + north, longitude: -122.42, horizontalAccuracy: 20
+                )
+                visit.origin = .imported
+                context.insert(visit)
+                visit.dayTimeline = try repository.dayTimeline(for: base, at: visit.coordinate)
+                return visit
+            }
+            let (short, long): (VisitPlace, VisitPlace)
+            if shorterFirst {
+                short = try stop(minutes: 7, north: 0)
+                long = try stop(minutes: 66, north: 0.002)
+            } else {
+                long = try stop(minutes: 66, north: 0.002)
+                short = try stop(minutes: 7, north: 0)
+            }
+            try context.save()
+
+            _ = try repository.repairImportedHistory()
+            try context.save()
+            XCTAssertEqual(long.arrivalDate, short.departureDate, "the longer stop begins once the shorter ends (shorter first: \(shorterFirst))")
+            XCTAssertEqual(short.arrivalDate, base)
+            XCTAssertEqual(try repository.repairImportedHistory().total, 0, "a second run finds nothing")
+        }
+    }
+
     func testRecordsAfterSemanticAreDedupedOnPersist() async throws {
         let container = try makeInMemoryContainer()
         let collected = GoogleTimelineCollectedSources(
