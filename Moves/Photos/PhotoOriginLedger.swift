@@ -80,6 +80,8 @@ struct PhotoOriginLedger: Sendable, Codable {
     private let activeDays: Set<Int>
     /// Days on which a backup was added.
     private let backupDays: Set<Int>
+    /// Copies whose capture time a backup shifted by a time zone (`ShiftedCopies`).
+    private let shifted: Set<Int64>
 
     /// A run is recognized by what surrounds it, so some weeks either side are read too.
     static func span(around interval: DateInterval) -> DateInterval {
@@ -139,12 +141,18 @@ struct PhotoOriginLedger: Sendable, Codable {
         let camera = OwnDeviceLedger(entries: cameraRoll)
         self.camera = camera
 
+        let shifted = ShiftedCopies.find(in: entries)
+        self.shifted = shifted
+
         // Copies of one photo share a second and a number; one entry stands for them all.
+        // A copy a backup shifted by hours would read as a second phone on the same counter
+        // and split the owner's run, so it is left out.
         var seen = Set<SlotKey>()
         var everything: [CameraRollEntry] = []
         for entry in entries {
             guard let number = entry.number else { continue }
             if !entry.wasAddedWhenTaken, Self.isNear(liveTimes[number], entry.capturedAt) { continue }
+            if shifted.contains(ShiftedCopies.key(entry.capturedAt, number)) { continue }
             let second = Self.second(entry.capturedAt)
             guard seen.insert(SlotKey(second: second, number: number)).inserted else { continue }
             everything.append(
@@ -185,6 +193,8 @@ struct PhotoOriginLedger: Sendable, Codable {
         }
         if let number {
             if Self.isNear(liveTimes[number], capturedAt) { return .duplicate }
+            // Its time is wrong; the copy at the right time, or the run around it, says the place.
+            if shifted.contains(ShiftedCopies.key(capturedAt, number)) { return .duplicate }
             if archive.contains(addedAt: Self.second(capturedAt), number: number) { return .archive }
         }
         if isActive(around: capturedAt) {
@@ -222,6 +232,147 @@ struct PhotoOriginLedger: Sendable, Codable {
     private struct SlotKey: Hashable {
         var second: Date
         var number: Int
+    }
+}
+
+/// Finds copies whose capture time a backup moved by a time zone.
+///
+/// A computer or service that reads a photo's local time as another zone's stores it hours
+/// off: `IMG_8306(2).JPG` came back from a 2022 import 16 hours after the original, Beijing
+/// time read as Pacific. The same counter numbers then turn up twice, hours apart, which
+/// reads as a second phone on the same counter, and it split the owner's own run so that a
+/// whole 2017 trip was taken for someone else's photos.
+///
+/// Two copies of one photo keep its number, its place, and the fraction of its second, and
+/// sit a whole number of quarter hours apart. Of the two, the one the counter's neighbors
+/// do not surround is the shifted one. A backup shifts a whole trip the same way, and the
+/// Google Photos move misread single photos alike, so every photo from that trip is tried
+/// with the same shift too, and is a shifted one when the shift clearly puts it among its
+/// neighbors.
+///
+/// Measured on the 381,000-item library (Dec 2026): the Nov 22–26, 2017 trip went from 267
+/// to 1,061 photos used; photos used that disagree with the owner's own recorded track fell
+/// from 1,832 to 1,752.
+enum ShiftedCopies {
+    /// Time zones span 26 hours.
+    static let maximumShift: TimeInterval = 26 * 60 * 60
+    static let step: TimeInterval = 15 * 60
+    /// Numbers either side whose times say where on the clock a number belongs. Wide, because
+    /// a backup may hold a long burst of shifted copies whose originals were deleted.
+    static let neighborReach = 50
+    static let supportWindow: TimeInterval = 3 * 60 * 60
+    /// A known shift is tried on photos taken this close to it.
+    static let tripReach: TimeInterval = 2 * 24 * 60 * 60
+    /// Neighbors a photo's shifted time needs before the shift is believed.
+    static let minimumSupport = 4
+    static let samePlace: CLLocationDistance = 250
+
+    static func key(_ date: Date, _ number: Int) -> Int64 {
+        Int64((date.timeIntervalSinceReferenceDate * 1_000).rounded()) &* 10_000 &+ Int64(number)
+    }
+
+    static func find(in entries: [LibraryRollEntry]) -> Set<Int64> {
+        struct Item {
+            var time: TimeInterval
+            var number: Int
+            var isLive: Bool
+            var place: PhotoPlace?
+        }
+        let items = entries.compactMap { entry -> Item? in
+            guard let number = entry.number else { return nil }
+            return Item(
+                time: entry.capturedAt.timeIntervalSinceReferenceDate,
+                number: number,
+                isLive: entry.wasAddedWhenTaken,
+                place: entry.place
+            )
+        }
+        var byNumber: [Int: [Int]] = [:]
+        for index in items.indices {
+            byNumber[items[index].number, default: []].append(index)
+        }
+        for number in byNumber.keys {
+            byNumber[number]?.sort { items[$0].time < items[$1].time }
+        }
+
+        func times(excluding left: Set<Int>) -> [Int: [TimeInterval]] {
+            byNumber.mapValues { $0.filter { !left.contains($0) }.map { items[$0].time } }
+        }
+        /// Neighboring numbers used around `time`, each counted once however many copies it has.
+        /// The window stays under half the shift being judged, so the two times never share it.
+        func support(_ number: Int, at time: TimeInterval, shift: TimeInterval, in times: [Int: [TimeInterval]]) -> Int {
+            let window = min(supportWindow, abs(shift) / 2 - 1)
+            var count = 0
+            for distance in 1...neighborReach {
+                for other in [(number + distance) % 10_000, (number - distance + 10_000) % 10_000] {
+                    guard let list = times[other] else { continue }
+                    let first = list.partitioningIndex { $0 >= time - window }
+                    if first < list.count, list[first] <= time + window { count += 1 }
+                }
+            }
+            return count
+        }
+
+        // Copies of one photo: a whole number of quarter hours apart, at the same place.
+        var pairs: [(Int, Int)] = []
+        var paired = Set<Int>()
+        for list in byNumber.values where list.count > 1 {
+            for (position, first) in list.enumerated() {
+                for second in list[(position + 1)...] {
+                    let gap = items[second].time - items[first].time
+                    if gap > maximumShift + 1 { break }
+                    guard gap >= step - 0.01 else { continue }
+                    let steps = gap / step
+                    guard abs(steps - steps.rounded()) * step < 0.01 else { continue }
+                    if let place = items[first].place, let other = items[second].place,
+                       place.conflicts(with: other, seconds: 0, speed: 0, slack: samePlace) {
+                        continue
+                    }
+                    pairs.append((first, second))
+                    paired.insert(first)
+                    paired.insert(second)
+                }
+            }
+        }
+
+        let all = times(excluding: [])
+        var shifted = Set<Int>()
+        var evidence: [(time: TimeInterval, shift: TimeInterval)] = []
+        for (first, second) in pairs {
+            let number = items[first].number
+            let gap = items[second].time - items[first].time
+            let a = support(number, at: items[first].time, shift: gap, in: all)
+            let b = support(number, at: items[second].time, shift: gap, in: all)
+            guard a != b else { continue }
+            let (wrong, right) = a < b ? (first, second) : (second, first)
+            // A photo added the moment it was taken has its true time.
+            guard !items[wrong].isLive else { continue }
+            shifted.insert(wrong)
+            evidence.append((items[wrong].time, items[wrong].time - items[right].time))
+        }
+        evidence.sort { $0.time < $1.time }
+
+        // Other photos from that trip with no copy to compare with: the same backup shifted
+        // them too, and a service that misread some times misread others alike. Each counts as
+        // shifted only when the shift clearly puts it among its neighbors and its own time
+        // clearly does not, so a lone photo after a busy evening keeps its time.
+        let remaining = times(excluding: shifted)
+        for index in items.indices where !items[index].isLive && !paired.contains(index) {
+            let item = items[index]
+            let from = evidence.partitioningIndex { $0.time >= item.time - tripReach }
+            let through = evidence.partitioningIndex { $0.time > item.time + tripReach }
+            guard from < through else { continue }
+            for shift in Set(evidence[from..<through].map(\.shift)) {
+                let here = support(item.number, at: item.time, shift: shift, in: remaining)
+                let there = support(item.number, at: item.time - shift, shift: shift, in: remaining)
+                if there >= minimumSupport, there > here * 3 {
+                    shifted.insert(index)
+                    break
+                }
+            }
+        }
+
+        return Set(shifted.map { key(Date(timeIntervalSinceReferenceDate: items[$0].time), items[$0].number) })
     }
 }
 
@@ -301,7 +452,7 @@ struct PhotoOriginLedgerCache: Sendable {
 
     /// The name carries the rules the ledger was made by; a new set of rules starts over.
     private func folder(for job: UUID) -> URL {
-        directory.appending(path: "origins-1-\(job.uuidString)", directoryHint: .isDirectory)
+        directory.appending(path: "origins-2-\(job.uuidString)", directoryHint: .isDirectory)
     }
 
     func load(for job: UUID) -> PhotoOriginLedger? {

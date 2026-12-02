@@ -96,7 +96,7 @@ Optional: `DEVICE_UDID=... ./Scripts/install-iphone.sh`.
 | Bundle IDs, App Group, iCloud container, team | `Config/Moves.xcconfig`, `Moves/MovesAppIdentity.swift` |
 | App entry, SwiftData / CloudKit container | `Moves/MovesApp.swift` |
 | Timeline UI, maps, day paging | `Moves/ContentView.swift`, `Moves/MovesRootView.swift`, `Moves/TimelineTabView.swift`, `Moves/MovesTimelineViews.swift`, `Moves/MovesJumpToDateView.swift`, `Moves/MovesDetailViews.swift` |
-| Map tab | `Moves/MapTab/` (`MapTabView`, range pill/sheet/scrubber, layer chips, `MapWindowLoader`, `VisitedCellStore`); `ShareMapAggregate.swift` per-day buckets |
+| Map tab | `Moves/MapTab/` (`MapTabView`, range pill/sheet/scrubber, layer chips, `MapWindowLoader`, `VisitedCellStore`); `ShareMapAggregate.swift` per-day buckets. Heat and Fog draw only from the tile pyramid (`MapTab/Tiles/`), kept in Application Support because iOS empties Caches; a month never built draws nothing, so first builds are not paused for heat or Low Power Mode. |
 | Places tab | `Moves/PlacesTab/` (`PlacesTabView`, `PlaceDetailView`, `OccupancyChartView`, `PlacesIndex`); geocode backfill is `Moves/PlaceGeocodeBackfill.swift` |
 | Countries and cities | `Moves/InsightsTab/` (`InsightsWorldView`, `InsightsRegionView`, `WorldMapView`, `InsightsGeography`, `WorldCityIndex`). A stay's country and city are worked out offline from the bundled borders and `Moves/WorldCities.tsv` (GeoNames, rebuilt by `Scripts/build-world-cities.py`); geocoded localities are often wards or suburbs, so never list them as cities. |
 | Insights tab & search | `Moves/InsightsTab/` (`InsightsTabView`, `InsightsSnapshot`, Connections); `Moves/MovesSearchView.swift`, `Moves/SearchQueryParser.swift`. Visit/journey aggregates remain in `Moves/MovesStatisticsSearchView.swift`. |
@@ -189,7 +189,17 @@ counter is used only when it came in a large backup and predates the owner's cou
 rules keep wrong places out: where two runs put the owner in two places at once, the run
 with fewer screenshots is dropped whole (`OwnDeviceLedger.contestedRuns`), and
 `PhotoTrailFilter` drops fixes vaguer than 100 m and ones that need an impossible speed.
-Known-wrong places left in that library: 85 of 182,000 photos used. The ledger is cached in
+Known-wrong places left in that library: 85 of 182,000 photos used. Imports and the Google
+Photos move left copies whose capture time is off by whole hours (`IMG_8306(2).JPG`, Beijing
+time read as Pacific); they split the owner's run and a whole Nov 2017 trip was judged
+another phone's. `ShiftedCopies` finds them (same number and place, whole quarter hours
+apart, the copy its counter neighbors don't surround) and the same shift on the trip's
+other photos; they count as duplicates. To see why the ledger decided anything, replay it on
+the Mac against `~/Pictures/Photos Library.photoslibrary/database/Photos.sqlite` (same
+library; asset UUIDs differ from the phone's): compile `OwnDeviceLedger.swift`,
+`PhotoOriginLedger.swift`, and `PhotoAsset.swift` with `swiftc` and a small reader. Raise
+`PhotoHistoryJob.currentRules` when the rules change; a finished import made by older rules
+reads the library again by itself. The ledger is cached in
 Caches while an import is under way, nowhere else. `OwnCameraRoster` reads the camera model from
 originals already on the phone (first kilobytes only, never from iCloud), labels the
 owner's phones over the years, drops a model that is a stranger to its month, and makes a
@@ -225,7 +235,9 @@ Semantic Location History is Google's own reading of `Records.json`, so it wins:
 fix inside any semantic visit or trip is covered wherever it lies, Records fill only the
 gaps between them, each gap is segmented on its own, and in each hour only the device with
 the most fixes is kept (a tablet at home otherwise draws zigzags). A `placeVisit`'s
-`childVisits` are not imported: they cover the parent's hours. After saving, photo-built
+`childVisits` are not imported: they cover the parent's hours. Google leaves coordinates out
+of some visits, often confirmed Home/Work ones (56 in Roger's export, 252 hours); the
+adjoining trip's end or start places them, else the likeliest `otherCandidateLocations`. After saving, photo-built
 stops and trips the history covers are retired (`retirePhotoInferredItems`), except ones
 the person named, commented on, confirmed, or dismissed; one the history matched becomes
 `.imported` instead. A segment or Records move with no way of travel known that lasts over

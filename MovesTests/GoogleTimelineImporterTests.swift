@@ -184,6 +184,41 @@ final class GoogleTimelineImporterTests: XCTestCase {
 
     // MARK: Semantic month
 
+    /// Google leaves coordinates out of some visits, many of them nights at Home (Mar 27,
+    /// 2018: 16 hours). The adjoining trips, or Google's likeliest candidate, place them.
+    func testAVisitWithoutCoordinatesTakesItsPlaceFromItsTripsOrItsCandidates() throws {
+        let month = #"""
+        {"timelineObjects": [
+          {"activitySegment": {"startLocation": {"latitudeE7": 377850000, "longitudeE7": -1224000000},
+            "endLocation": {"latitudeE7": 377740000, "longitudeE7": -1224130000},
+            "duration": {"startTimestamp": "2018-03-27T00:20:00Z", "endTimestamp": "2018-03-27T00:48:00Z"},
+            "distance": 1700, "activityType": "WALKING"}},
+          {"placeVisit": {"location": {"placeId": "ChIJ6drgZZ0I9YgRAAAAAAAAAAA", "semanticType": "TYPE_ALIASED_LOCATION"},
+            "duration": {"startTimestamp": "2018-03-27T00:48:00Z", "endTimestamp": "2018-03-27T16:48:00Z"},
+            "placeConfidence": "USER_CONFIRMED"}},
+          {"activitySegment": {"startLocation": {"latitudeE7": 377741000, "longitudeE7": -1224131000},
+            "endLocation": {"latitudeE7": 377850000, "longitudeE7": -1224000000},
+            "duration": {"startTimestamp": "2018-03-27T16:48:00Z", "endTimestamp": "2018-03-27T17:10:00Z"},
+            "distance": 1700, "activityType": "WALKING"}},
+          {"placeVisit": {"location": {"placeId": "ChIJ6drgZZ0I9YgRAAAAAAAAAAA"},
+            "duration": {"startTimestamp": "2018-03-28T02:00:00Z", "endTimestamp": "2018-03-28T09:00:00Z"},
+            "otherCandidateLocations": [
+              {"latitudeE7": 338451885, "longitudeE7": -843235993, "locationConfidence": 46.8},
+              {"latitudeE7": 338453151, "longitudeE7": -843239782, "locationConfidence": 53.1}]}},
+          {"placeVisit": {"location": {"placeId": "nowhere"},
+            "duration": {"startTimestamp": "2018-03-29T02:00:00Z", "endTimestamp": "2018-03-29T09:00:00Z"}}}
+        ]}
+        """#
+        let draft = try GoogleTimelineParser.parseSemanticMonth(data: Data(month.utf8))
+        XCTAssertEqual(draft.stays.count, 2, "A visit nothing places is still left out")
+        let night = try XCTUnwrap(draft.stays.first { $0.arrivalDate == date("2018-03-27T00:48:00Z") })
+        XCTAssertEqual(night.latitude, 37.774, accuracy: 0.0001, "Where the walk home ended")
+        XCTAssertEqual(night.longitude, -122.413, accuracy: 0.0001)
+        XCTAssertTrue(night.isUserConfirmed)
+        let candidate = try XCTUnwrap(draft.stays.first { $0.arrivalDate == date("2018-03-28T02:00:00Z") })
+        XCTAssertEqual(candidate.latitude, 33.8453151, accuracy: 0.000001, "Google's likeliest candidate")
+    }
+
     func testSemanticMonthCoversEdgeCases() throws {
         let draft = try GoogleTimelineParser.parseSemanticMonth(data: try fixtureData("semantic-month.json"))
         XCTAssertEqual(draft.stays.count, 4, "Home, Cafe, Mall, Office; the Bookstore child is inside the Mall stay")

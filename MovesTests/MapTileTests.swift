@@ -472,10 +472,47 @@ final class MapTileTests: XCTestCase {
         XCTAssertEqual(rule(.nominal, false, false), .run)
         XCTAssertEqual(rule(.fair, false, false), .run)
         XCTAssertEqual(rule(.serious, false, false), .pause)
-        XCTAssertEqual(rule(.serious, false, true), .run, "This month still updates")
+        XCTAssertEqual(rule(.serious, false, true), .run, "This month, and a month never built, still build")
         XCTAssertEqual(rule(.critical, false, true), .pause)
         XCTAssertEqual(rule(.nominal, true, false), .pause)
         XCTAssertEqual(rule(.nominal, true, true), .run)
+    }
+
+    /// Dec 2, 2026: a first build paused at Oct 2021 in a warm phone and the Map drew nothing
+    /// older. Months never built are built anyway; rebuilding a built month still waits.
+    func testAFirstBuildReachesTheOldestMonthWhileThePhoneIsWarm() async throws {
+        let container = try makeContainer()
+        let context = ModelContext(container)
+        let calendar = self.calendar
+        let now = date(2026, 6, 20, calendar: calendar)
+        for month in 1...6 {
+            _ = insertTrip(context, start: date(2026, month, 5, calendar: calendar), latitude: 11.9 + Double(month) * 0.01)
+        }
+        try context.save()
+        let database = try makeDatabase()
+        let warm: @Sendable (Bool) -> MapTileBuildPolicy.Decision = {
+            MapTileBuildPolicy.decision(thermalState: .serious, isLowPowerMode: true, isNeeded: $0)
+        }
+        let first = try await MapTileBuilder.sync(
+            container: container, database: database, calendar: calendar, now: now,
+            undatedCoverageURL: missingURL(), policy: warm
+        )
+        XCTAssertEqual(Set(first.rebuilt), Set((1...6).map { 202_600 + $0 }))
+
+        // A changed old month waits for a cooler phone; the build does not get past it.
+        _ = insertTrip(context, start: date(2026, 1, 12, calendar: calendar), latitude: 11.95)
+        try context.save()
+        let task = Task {
+            try await MapTileBuilder.sync(
+                container: container, database: database, calendar: calendar, now: now,
+                undatedCoverageURL: missingURL(), policy: warm
+            )
+        }
+        try await Task.sleep(for: .milliseconds(300))
+        task.cancel()
+        _ = try? await task.value
+        let january = try XCTUnwrap(database.summaries().first { $0.bucket == 202_601 })
+        XCTAssertEqual(january.trips, 1, "Rebuilding a built month still waits")
     }
 
     // MARK: Scale

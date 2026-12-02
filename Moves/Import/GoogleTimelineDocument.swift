@@ -226,12 +226,14 @@ enum GoogleTimelineParser {
             throw GoogleTimelineImportError.notGoogleTimeline
         }
         var draft = GoogleTimelineDraft(format: .semanticMonth)
-        for item in objects {
+        for (index, item) in objects.enumerated() {
             guard let object = item as? [String: Any] else { continue }
             if let visit = object["placeVisit"] as? [String: Any] {
                 // `childVisits` are places inside this one (a café in a mall) over the same
                 // hours. The timeline shows one stay at a time, so the parent stands for them.
-                if let stay = parseOnePlaceVisit(visit) {
+                let arrival = index > 0 ? (objects[index - 1] as? [String: Any])?["activitySegment"] as? [String: Any] : nil
+                let departure = index + 1 < objects.count ? (objects[index + 1] as? [String: Any])?["activitySegment"] as? [String: Any] : nil
+                if let stay = parseOnePlaceVisit(visit, arrivingFrom: arrival, leavingBy: departure) {
                     draft.stays.append(stay)
                     draft.occupancy.append(window(for: stay))
                 } else {
@@ -346,18 +348,40 @@ enum GoogleTimelineParser {
 
     // MARK: Semantic pieces
 
-    private static func parseOnePlaceVisit(_ visit: [String: Any]) -> LocationLogStay? {
+    /// Google leaves the coordinates out of some visits, often ones the person confirmed or
+    /// named Home or Work: 56 in Roger's export, 252 hours, whole nights at home among them.
+    /// The trip that arrived ends there and the one that left starts there; failing both,
+    /// Google's own likeliest candidate place stands in.
+    private static func parseOnePlaceVisit(
+        _ visit: [String: Any],
+        arrivingFrom arrival: [String: Any]? = nil,
+        leavingBy departure: [String: Any]? = nil
+    ) -> LocationLogStay? {
         let location = visit["location"] as? [String: Any] ?? [:]
         let duration = visit["duration"] as? [String: Any] ?? [:]
         guard let start = GoogleTimelineTime.parse(duration["startTimestamp"]),
               let end = GoogleTimelineTime.parse(duration["endTimestamp"]) else {
             return nil
         }
+        // Only a trip that meets the visit says where it was.
+        func meets(_ segment: [String: Any]?, _ key: String, _ time: Date) -> [String: Any]? {
+            guard let segment,
+                  let at = GoogleTimelineTime.parse((segment["duration"] as? [String: Any])?[key]),
+                  abs(at.timeIntervalSince(time)) <= 30 * 60 else { return nil }
+            return segment
+        }
+        let arrival = meets(arrival, "endTimestamp", start)
+        let departure = meets(departure, "startTimestamp", end)
+        let candidates = (visit["otherCandidateLocations"] as? [[String: Any]] ?? [])
+            .sorted { (GoogleTimelineJSON.double($0["locationConfidence"]) ?? 0) > (GoogleTimelineJSON.double($1["locationConfidence"]) ?? 0) }
         let coordinate = GoogleTimelineCoordinates.coordinate(from: location)
             ?? GoogleTimelineCoordinates.coordinate(
                 latitudeE7: GoogleTimelineJSON.int(visit["centerLatE7"]),
                 longitudeE7: GoogleTimelineJSON.int(visit["centerLngE7"])
             )
+            ?? (arrival?["endLocation"] as? [String: Any]).flatMap(GoogleTimelineCoordinates.coordinate(from:))
+            ?? (departure?["startLocation"] as? [String: Any]).flatMap(GoogleTimelineCoordinates.coordinate(from:))
+            ?? candidates.lazy.compactMap(GoogleTimelineCoordinates.coordinate(from:)).first
         guard let coordinate else { return nil }
 
         let path = simplifiedRawPoints(visit["simplifiedRawPath"])

@@ -382,6 +382,11 @@ final class PhotoLibraryController: ObservableObject {
         refreshFixStatus()
 
         historyJob = jobStore.load()
+        if historyJob?.needsRereading == true {
+            // What the earlier import added is kept and recognized as it comes by again;
+            // photos the new rules leave out are noted and taken out at the next launch.
+            setHistoryJob(.wholeLibrary())
+        }
 
         guard !ProcessInfo.processInfo.isRunningUnitTests else { return }
         Self.current = self

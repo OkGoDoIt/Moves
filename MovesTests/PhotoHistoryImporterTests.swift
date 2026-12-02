@@ -856,6 +856,55 @@ final class PhotoHistoryImporterTests: XCTestCase {
         XCTAssertNil(cache.load(for: job))
     }
 
+    /// Nov 2017 Hunan trip: a 2022 import held copies read 16 hours late (Beijing time as
+    /// Pacific), some of photos since deleted. They split the owner's run and the trip was
+    /// taken for another phone's; the copies themselves put the owner there a day late.
+    func testCopiesShiftedByATimeZoneAreNotTheOwnersNorASecondPhone() {
+        let imported = epoch.addingTimeInterval(900 * 86_400)
+        let backup = epoch.addingTimeInterval(700 * 86_400)
+        var entries: [LibraryRollEntry] = []
+        func add(_ time: Date, _ number: Int, shot: Bool = false, at place: CLLocationCoordinate2D, added: Date = imported) {
+            entries.append(
+                LibraryRollEntry(
+                    capturedAt: time, addedAt: added, number: number, isScreenshot: shot,
+                    place: PhotoPlace(latitude: place.latitude, longitude: place.longitude, accuracy: 10)
+                )
+            )
+        }
+        for index in 0..<400 {
+            add(epoch.addingTimeInterval(Double(index) * 21_600 + 0.123), 3_000 + index, shot: index % 15 == 0, at: home)
+        }
+        // Three busy days away.
+        let tripStart = epoch.addingTimeInterval(100 * 86_400 + 3_600)
+        let trip = (0..<600).map { index in
+            (tripStart.addingTimeInterval(Double(index / 200) * 86_400 + Double(index % 200) * 180 + 0.437), 3_400 + index)
+        }
+        let deleted = Set(250..<262)
+        for (index, photo) in trip.enumerated() where !deleted.contains(index) {
+            add(photo.0, photo.1, at: saigon)
+        }
+        let copied = 249..<290
+        for index in copied {
+            add(trip[index].0.addingTimeInterval(16 * 3_600), trip[index].1, at: saigon, added: backup)
+        }
+        for index in 0..<200 {
+            add(tripStart.addingTimeInterval(4 * 86_400 + Double(index) * 21_600 + 0.9), 4_000 + index, shot: index % 15 == 0, at: home)
+        }
+
+        let ledger = PhotoOriginLedger(entries: entries.shuffled())
+        let kept = trip.enumerated().filter { !deleted.contains($0.offset) }.map(\.element)
+        XCTAssertEqual(kept.count { ledger.origin(capturedAt: $0.0, addedAt: imported, number: $0.1) == .archive }, kept.count)
+        for index in copied {
+            XCTAssertEqual(
+                ledger.origin(capturedAt: trip[index].0.addingTimeInterval(16 * 3_600), addedAt: backup, number: trip[index].1),
+                .duplicate,
+                "IMG_\(trip[index].1) read 16 hours late"
+            )
+        }
+        // An everyday photo keeps its time.
+        XCTAssertEqual(ledger.origin(capturedAt: epoch.addingTimeInterval(50 * 21_600 + 0.123), addedAt: imported, number: 3_050), .archive)
+    }
+
     func testPhotosThatPutTheOwnerInTwoPlacesAreLeftOut() {
         func shot(_ id: String, minute: Double, at place: CLLocationCoordinate2D, accuracy: Double? = 8, _ origin: PhotoOrigin) -> PhotoAssetDescriptor {
             var photo = PhotoAssetDescriptor(

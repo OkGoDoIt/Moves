@@ -225,25 +225,27 @@ enum MapTileBuildPolicy {
         case pause
     }
 
-    /// Hot or saving power: wait, except for this month and last, which new capture changes and
-    /// without which the Map would have nothing current to show. Critical heat waits for everything.
-    static func decision(thermalState: ProcessInfo.ThermalState, isLowPowerMode: Bool, isRecentMonth: Bool) -> Decision {
+    /// Hot or saving power: wait, except for a month the Map cannot draw without: this month
+    /// and last, which new capture changes, and any month never built, which draws nothing
+    /// until it is. A first build is a few seconds of work once; leaving it paused left years
+    /// of history off the Map (Dec 2, 2026). Critical heat waits for everything.
+    static func decision(thermalState: ProcessInfo.ThermalState, isLowPowerMode: Bool, isNeeded: Bool) -> Decision {
         switch thermalState {
         case .critical:
             return .pause
         case .serious:
-            return isRecentMonth ? .run : .pause
+            return isNeeded ? .run : .pause
         case .nominal, .fair:
-            return isLowPowerMode && !isRecentMonth ? .pause : .run
+            return isLowPowerMode && !isNeeded ? .pause : .run
         @unknown default:
             return .pause
         }
     }
 
-    static func current(isRecentMonth: Bool) -> Decision {
+    static func current(isNeeded: Bool) -> Decision {
         decision(thermalState: ProcessInfo.processInfo.thermalState,
                  isLowPowerMode: ProcessInfo.processInfo.isLowPowerModeEnabled,
-                 isRecentMonth: isRecentMonth)
+                 isNeeded: isNeeded)
     }
 }
 
@@ -311,7 +313,7 @@ enum MapTileBuilder {
         calendar: Calendar = .autoupdatingCurrent,
         now: Date = .now,
         undatedCoverageURL: URL = FogCoverageArchive.url,
-        policy: @Sendable (_ isRecentMonth: Bool) -> MapTileBuildPolicy.Decision = { MapTileBuildPolicy.current(isRecentMonth: $0) },
+        policy: @Sendable (_ isNeeded: Bool) -> MapTileBuildPolicy.Decision = { MapTileBuildPolicy.current(isNeeded: $0) },
         batchSeconds: Double = 1.0,
         onProgress: @Sendable (MapTileBuildProgress) async -> Void = { _ in },
         onCommit: @Sendable ([MapMonthSummary]) async -> Void = { _ in }
@@ -344,7 +346,7 @@ enum MapTileBuilder {
 
         for month in months {
             try Task.checkCancellation()
-            while policy(recent.contains(month)) == .pause {
+            while policy(recent.contains(month) || stored[month] == nil) == .pause {
                 try await flush()
                 if !progress.isPaused {
                     progress.isPaused = true

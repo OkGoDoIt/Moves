@@ -39,8 +39,22 @@ final class MapTileDatabase: @unchecked Sendable {
     private let lock = NSLock()
     private var statements: [String: OpaquePointer] = [:]
 
+    /// In Application Support, not Caches: iOS empties Caches when storage runs low, sometimes
+    /// under an open connection (the phone logged `disk I/O error`), and until a fresh build
+    /// reaches a month the Map draws nothing there. It stays out of backups.
     static var defaultDirectory: URL {
-        FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("MapTiles", isDirectory: true)
+        let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        var directory = support.appendingPathComponent("MapTiles", isDirectory: true)
+        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        var values = URLResourceValues()
+        values.isExcludedFromBackup = true
+        try? directory.setResourceValues(values)
+        // The copy earlier versions kept in Caches is not used again.
+        let old = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("MapTiles", isDirectory: true)
+        if FileManager.default.fileExists(atPath: old.path) {
+            try? FileManager.default.removeItem(at: old)
+        }
+        return directory
     }
 
     /// Opens (creating if needed) the pyramid for `storeIdentity`. A file built for another store or

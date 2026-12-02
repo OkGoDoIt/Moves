@@ -15,7 +15,14 @@ struct PhotoHistoryJob: Codable, Equatable, Sendable {
     }
 
     /// Raised when the rules for which photos count change enough to read the library again.
-    static let currentRules = 2
+    /// 3: copies a backup shifted by a time zone no longer split the owner's run (`ShiftedCopies`).
+    static let currentRules = 3
+
+    /// A finished import made by older rules is read again; one the person paused waits for
+    /// Resume, which starts it over.
+    var needsRereading: Bool {
+        state == .finished && rules != Self.currentRules
+    }
 
     /// Photos taken in the last week are the live timeline's, which still rebuilds it.
     static let liveDays = 7
