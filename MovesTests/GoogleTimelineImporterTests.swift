@@ -392,6 +392,75 @@ final class GoogleTimelineImporterTests: XCTestCase {
         XCTAssertLessThan(report.recordsSkippedAsDuplicate, 4, "the 21:30 deviceTag point is after the flight")
     }
 
+    /// The full Takeout put 71 gaps on the phone as trips (one ran from New York in July
+    /// 2012 to Atlanta five months later) and 68 trips from a stop back to itself. The
+    /// importer no longer writes either, and the launch repair takes out those already
+    /// there, keeping their fixes, Google's own long walks, and anything the person touched.
+    @MainActor
+    func testGapsAndLoopsInImportedHistoryAreNotTrips() throws {
+        // Google's placeholder: no activity, no path, four days. Not a trip, and it claims
+        // no hours, so Records.json can fill them.
+        let month = """
+        {"timelineObjects": [
+          {"activitySegment": {"startLocation": {"latitudeE7": 407390000, "longitudeE7": -739900000},
+            "endLocation": {"latitudeE7": 339110000, "longitudeE7": -845500000},
+            "duration": {"startTimestamp": "2012-07-14T21:26:52Z", "endTimestamp": "2012-07-18T21:26:52Z"},
+            "activityType": "UNKNOWN_ACTIVITY_TYPE"}},
+          {"activitySegment": {"startLocation": {"latitudeE7": 525200000, "longitudeE7": 134000000},
+            "endLocation": {"latitudeE7": 525210000, "longitudeE7": 134050000},
+            "duration": {"startTimestamp": "2012-07-19T08:00:00Z", "endTimestamp": "2012-07-19T20:00:00Z"},
+            "distance": 18000, "activityType": "WALKING"}}
+        ]}
+        """
+        let draft = try GoogleTimelineParser.parseSemanticMonth(data: Data(month.utf8))
+        XCTAssertEqual(draft.moves.map(\.transportMode), [.walking], "Google's own long walk stays")
+        XCTAssertEqual(draft.skippedSegmentCount, 1)
+        let midGap = LocationLogPoint(latitude: 40.7, longitude: -74, horizontalAccuracy: 10, timestamp: date("2012-07-16T12:00:00Z"))
+        XCTAssertFalse(GoogleOccupancyIndex(windows: draft.occupancy).covers(midGap))
+
+        // What earlier importers left on the phone.
+        let container = try makeInMemoryContainer()
+        let context = container.mainContext
+        let day = DayTimeline(dayStart: date("2012-07-14T00:00:00Z"))
+        context.insert(day)
+        func stay(_ hour: Double) -> VisitPlace {
+            let place = VisitPlace(arrivalDate: date("2012-07-14T00:00:00Z").addingTimeInterval(hour * 3_600), departureDate: nil, latitude: 40.7 + hour / 1_000, longitude: -74, horizontalAccuracy: 20)
+            place.origin = .imported
+            place.dayTimeline = day
+            context.insert(place)
+            return place
+        }
+        func trip(_ key: String, _ from: VisitPlace, _ to: VisitPlace, hours: Double, mode: TransportMode, origin: TimelineItemOrigin = .imported) -> MoveSegment {
+            let move = MoveSegment(dedupeKey: key, startDate: from.arrivalDate, endDate: from.arrivalDate.addingTimeInterval(hours * 3_600), transportMode: mode, distanceMeters: 1_000, stepCount: nil)
+            move.origin = origin
+            move.startPlace = from
+            move.endPlace = to
+            move.dayTimeline = day
+            context.insert(move)
+            return move
+        }
+        let home = stay(0), office = stay(1), park = stay(2)
+        let gap = trip("gap", home, office, hours: 3_704, mode: .unknown)
+        let fix = LocationSample(location: CLLocation(latitude: 40.7, longitude: -74), source: .googleTimelineImport, dedupeKey: "gap-fix")
+        fix.moveSegment = gap
+        fix.dayTimeline = day
+        context.insert(fix)
+        _ = trip("loop", park, park, hours: 0.03, mode: .walking)
+        let longWalk = trip("walk", office, park, hours: 12, mode: .walking)
+        let named = trip("named", park, home, hours: 30, mode: .unknown)
+        named.comment = "Road trip, phone off"
+        let recorded = trip("recorded", home, park, hours: 8, mode: .unknown, origin: .sensor)
+        try context.save()
+
+        XCTAssertEqual(try TimelineSchemaUpgrader.removeImportedNonTrips(in: context), 2)
+        try context.save()
+        let kept = Set(try context.fetch(FetchDescriptor<MoveSegment>()).map(\.dedupeKey))
+        XCTAssertEqual(kept, [longWalk.dedupeKey, named.dedupeKey, recorded.dedupeKey])
+        XCTAssertEqual(try context.fetchCount(FetchDescriptor<LocationSample>()), 1, "The gap's fix stays a fix")
+        // A second run has nothing left to do.
+        XCTAssertEqual(try TimelineSchemaUpgrader.removeImportedNonTrips(in: context), 0)
+    }
+
     func testStoredZipRoundTripExtractsRecordsMini() throws {
         let payload = try fixtureData("records-mini.json")
         let zip = try storedZip(named: "Records.json", payload: payload)

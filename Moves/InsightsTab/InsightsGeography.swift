@@ -194,7 +194,10 @@ enum InsightsGeographyBuilder {
                 cities: (citiesByCountry[code] ?? []).sorted {
                     if $0.dayCount != $1.dayCount { return $0.dayCount > $1.dayCount }
                     if $0.visitCount != $1.visitCount { return $0.visitCount > $1.visitCount }
-                    return $0.name.localizedStandardCompare($1.name) == .orderedAscending
+                    let byName = $0.name.localizedStandardCompare($1.name)
+                    // Two towns can share a name and their counts (two Richmonds): the
+                    // id keeps the order the same on every read.
+                    return byName == .orderedSame ? $0.id < $1.id : byName == .orderedAscending
                 }
             )
         }

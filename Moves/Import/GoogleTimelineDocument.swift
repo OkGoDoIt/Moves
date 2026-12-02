@@ -88,6 +88,23 @@ struct GoogleTimelineDraft: Sendable {
     }
 }
 
+/// A stretch of imported history with no way of travel known that lasts more than six
+/// hours. Google writes these where it has no reading (no activity, no path, sometimes for
+/// months), and a sparse stretch of Records.json can join two fixes days apart. Either is
+/// missing history, not a trip: drawn as one, it is a line across the map for days.
+/// Google's own long walks and drives have a mode and stay.
+enum ImportedHistoryGap {
+    static let minimumDuration: TimeInterval = 6 * 60 * 60
+
+    static func isGap(mode: TransportMode, duration: TimeInterval) -> Bool {
+        mode == .unknown && duration > minimumDuration
+    }
+
+    static func isGap(_ move: LocationLogMove) -> Bool {
+        isGap(mode: move.transportMode, duration: move.duration)
+    }
+}
+
 /// A visit or trip already imported from semantic history.
 struct GoogleOccupiedWindow: Sendable {
     var start: Date
@@ -221,7 +238,8 @@ enum GoogleTimelineParser {
                     draft.skippedSegmentCount += 1
                 }
             } else if let segment = object["activitySegment"] as? [String: Any] {
-                if let move = parseActivitySegment(segment) {
+                // A gap claims no hours, so Records.json can fill them.
+                if let move = parseActivitySegment(segment), !ImportedHistoryGap.isGap(move) {
                     draft.moves.append(move)
                     draft.occupancy.append(window(for: move))
                 } else {
@@ -262,8 +280,12 @@ enum GoogleTimelineParser {
                 draft.occupancy.append(window(for: stay))
             } else if let activity = segment["activity"] as? [String: Any],
                       let move = parseOnDeviceActivity(activity, start: start, end: end, path: path) {
-                draft.moves.append(move)
-                draft.occupancy.append(window(for: move))
+                if ImportedHistoryGap.isGap(move) {
+                    draft.skippedSegmentCount += 1
+                } else {
+                    draft.moves.append(move)
+                    draft.occupancy.append(window(for: move))
+                }
             } else if path.count >= 2 {
                 let move = LocationLogMove(
                     points: path,
@@ -271,8 +293,12 @@ enum GoogleTimelineParser {
                     distanceMeters: LocationLogGeometry.pathDistance(path),
                     longestGap: LocationLogGeometry.longestGap(path)
                 )
-                draft.moves.append(move)
-                draft.occupancy.append(window(for: move))
+                if ImportedHistoryGap.isGap(move) {
+                    draft.skippedSegmentCount += 1
+                } else {
+                    draft.moves.append(move)
+                    draft.occupancy.append(window(for: move))
+                }
             } else {
                 draft.skippedSegmentCount += 1
             }

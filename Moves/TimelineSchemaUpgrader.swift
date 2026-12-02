@@ -12,8 +12,9 @@ import UIKit
 enum TimelineSchemaUpgrader {
     /// Step 4 settles Review questions; steps 5–7 are the place-identity repairs; step 8
     /// takes out trips drawn between photos hours apart; step 9 files every row on the
-    /// local day where it happened and drops days left with nothing on them.
-    static let currentVersion = 9
+    /// local day where it happened and drops days left with nothing on them; step 10 takes
+    /// out imported trips that were gaps in the history or loops back to the same stop.
+    static let currentVersion = 10
     static let userDefaultsKey = "moves.timelineSchemaVersion"
 
     @MainActor private static var running: Task<Void, Never>?
@@ -125,6 +126,9 @@ enum TimelineSchemaUpgrader {
             Step(version: 9, logName: "Upgrade 9: empty days",
                  title: String(localized: "Clearing empty days"),
                  work: .store { _ = try TimelineDayRepair.removeEmptyDays(in: $0) }),
+            Step(version: 10, logName: "Upgrade 10: imported gaps",
+                 title: String(localized: "Tidying imported history"),
+                 work: .store { _ = try removeImportedNonTrips(in: $0) }),
             // Last, as it always ran: the rebuild leaves imported and reviewed items alone,
             // so it has to see the origins and answers the steps above settle.
             Step(version: 3, logName: "Upgrade 3: long trips",
@@ -236,6 +240,40 @@ enum TimelineSchemaUpgrader {
         if context.hasChanges {
             try context.save()
         }
+    }
+
+    // MARK: - Imported history
+
+    /// Imported trips that are not travel: missing history with no way of travel known
+    /// over more than six hours (`ImportedHistoryGap`, a line across months), or a wobble
+    /// from a stop back to that same stop. Earlier importers wrote both. Their fixes stay
+    /// as fixes, and a trip the person changed, confirmed, or commented on stays.
+    ///
+    /// Only for before the timeline is on screen: it deletes rows.
+    @discardableResult
+    static func removeImportedNonTrips(in context: ModelContext) throws -> Int {
+        let imported = TimelineItemOrigin.imported.rawValue
+        let trips = try context.fetch(FetchDescriptor<MoveSegment>(predicate: #Predicate {
+            $0.originRaw == imported && $0.dayTimeline != nil
+        }))
+        var removed = 0
+        for trip in trips {
+            let touched = trip.transportModeSource == .user
+                || trip.reviewState == .confirmed
+                || trip.manualRouteCoordinatesData != nil
+                || !(trip.comment ?? "").isEmpty
+            guard !touched else { continue }
+            let isLoop = trip.startPlace != nil && trip.startPlace?.id == trip.endPlace?.id
+            let isGap = ImportedHistoryGap.isGap(
+                mode: trip.transportMode,
+                duration: trip.endDate.timeIntervalSince(trip.startDate)
+            )
+            guard isLoop || isGap else { continue }
+            context.delete(trip)
+            removed += 1
+        }
+        LaunchLog.logger.notice("Removed \(removed) imported trips that were gaps or loops")
+        return removed
     }
 
     // MARK: - Review questions

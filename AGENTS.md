@@ -108,7 +108,7 @@ Optional: `DEVICE_UDID=... ./Scripts/install-iphone.sh`.
 | Photos | `Moves/Photos/` (`PhotoLibraryService`, `PhotoHistoryImporter`, `PhotoHistoryImportJob`, `PhotoFixes`, `PhotoAttachmentQuery`, storyline + range thumbnail strips, Settings → Photos). Read-only PhotoKit; Limited Library explained in Settings. Never modifies the library. Named trips (WS9b) lens `PhotoAttachment` rows in a date range — they do not copy photos. See "Photos as location" below. |
 | Timeline day map | `Moves/TimelineDayMap.swift`: one long-lived `MKMapView` for the whole day pager (`TimelineDayMapModel`), with snapshots standing in on the neighboring pages. Do not go back to one SwiftUI `Map` per day page: those cost a watchdog kill on the phone. |
 | Which day a row belongs to | `Moves/PlaceTimeZone.swift`, `Moves/TimelineDayRepair.swift`. A stay, trip, fix, or photo is filed on the local calendar day of the place where it happened (`dayTimeline(for:at:)`), and a day's times are shown on that day's own clock (`.timelineClock(zone)`). Lists that mix days and places (Places, Search, Connections, Review, trip days, Spotlight entities) format each row with `PlaceClock` on the row's own zone, name the zone ("· PDT") only when it is not the phone's, and label or group a day by `calendarDate(in:)`, never `dayStart` on the phone's clock. Occupancy and Insights hour charts count hours where each stay or trip happened. A moment jump (`requestedJumpMoment`) opens the day filed where the person was then. |
-| Timeline lookup / schema upgrade | `Moves/TimelineLocator.swift`, `Moves/TimelineSchemaUpgrader.swift` (version 9; a new step reports progress to `TimelineUpgradeProgress`) |
+| Timeline lookup / schema upgrade | `Moves/TimelineLocator.swift`, `Moves/TimelineSchemaUpgrader.swift` (version 10; a new step reports progress to `TimelineUpgradeProgress`) |
 | Route rendering / speed shading | `Moves/RouteRendering.swift`, `Moves/SpeedProfileBuilder.swift` |
 | Settings, export, integrations | `Moves/MovesSettingsView.swift`, `Moves/DawarichSync.swift`, `Moves/WebhookSync.swift` (generic webhook), `Moves/MovesZipArchive.swift` (zip export/import) |
 | iCloud status, privacy zones | `Moves/CloudDataPresencePublisher.swift` (Settings → iCloud), `Moves/PrivacyZones.swift` (Home/Work circles on share cards and exports) |
@@ -228,7 +228,12 @@ the most fixes is kept (a tablet at home otherwise draws zigzags). A `placeVisit
 `childVisits` are not imported: they cover the parent's hours. After saving, photo-built
 stops and trips the history covers are retired (`retirePhotoInferredItems`), except ones
 the person named, commented on, confirmed, or dismissed; one the history matched becomes
-`.imported` instead. Check a change with the opt-in full run
+`.imported` instead. A segment or Records move with no way of travel known that lasts over
+six hours is a gap, not a trip (`ImportedHistoryGap`): Google writes these placeholders with
+no activity and no path, one for five months in Roger's export, and they claim no hours so
+Records can fill them. Google's own long walks and drives have a mode and stay. No trip runs
+from a stop back to itself. Upgrade step 10 took both out of history already imported.
+Check a change with the opt-in full run
 (`TEST_RUNNER_MOVES_GOOGLE_FULL=1`, `GoogleTimelineFullImportTests`) against the export in
 `import-staging/GoogleTimeline/full-2024-12/`: on build 81, 4 minutes on the Mac, 408 MB
 peak, re-import adds nothing.

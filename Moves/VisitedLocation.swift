@@ -2593,6 +2593,9 @@ final class SwiftDataTimelineRepository: TimelineRepository {
         let locations = move.points.map(\.location)
         let samples = try appendSamples(from: locations, source: source)
         report.sampleCount += samples.count
+        // Both ends on one stop: a wobble at the edge of the log (its start fell back to
+        // the stop it ends at), not a trip. The fixes stay; no trip from a stop to itself.
+        guard startPlace.id != endPlace.id else { return }
 
         let startDate = move.startDate
         let endDate = max(move.endDate, startDate.addingTimeInterval(1))

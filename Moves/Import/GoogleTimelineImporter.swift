@@ -319,7 +319,12 @@ enum GoogleTimelineImportPipeline {
                     case .stay(let stay):
                         draft.stays.append(stay)
                     case .move(let move):
-                        draft.moves.append(move)
+                        // Fixes days apart with nothing between are missing history.
+                        if ImportedHistoryGap.isGap(move) {
+                            report.skippedSegmentCount += 1
+                        } else {
+                            draft.moves.append(move)
+                        }
                     }
                 }
             }

@@ -183,11 +183,12 @@ final class StoreResilienceTests: XCTestCase {
         XCTAssertTrue(Set(flightsAfter.keys).isSubset(of: flightsBefore.keys), "A flight was made up")
         print("Flights: \(flightsBefore.count) before, \(flightsBefore.count - flightsAfter.count) impossible ones removed")
         let repaired = try ModelContext(container).liveMoves()
-        XCTAssertEqual(
-            repaired.filter { $0.transportMode != .plane && $0.endDate.timeIntervalSince($0.startDate) > 6 * 60 * 60 }.count,
-            0,
-            "A trip still swallows a stop"
-        )
+        let longTrips = repaired.filter { $0.transportMode != .plane && $0.endDate.timeIntervalSince($0.startDate) > 6 * 60 * 60 }
+        // Google's semantic history has long walks and drives of its own reading, which
+        // wins and which the rebuild leaves alone. An imported gap (no mode) is not one.
+        let googleReadings = longTrips.filter { $0.origin == .imported && $0.transportMode != .unknown }
+        print("Long imported trips of Google's own reading: \(googleReadings.count)")
+        XCTAssertEqual(longTrips.count - googleReadings.count, 0, "A trip still swallows a stop")
         XCTAssertLessThanOrEqual(
             repaired.filter { $0.reviewState == .pending }.count,
             pendingBefore + 3,
@@ -851,6 +852,7 @@ final class StoreResilienceTests: XCTestCase {
         var containedStops = 0
         var selfLoops = 0
         var photoOnlyOverlaps = 0
+        var importOverlaps = 0
     }
 
     private static func quality(of context: ModelContext) throws -> Quality {
@@ -869,6 +871,14 @@ final class StoreResilienceTests: XCTestCase {
             if a.origin == .photoInferred, b.origin == .photoInferred {
                 result.photoOnlyOverlaps += 1
                 print("Overlap between photo-inferred stays (photo import's): \(a.arrivalDate)…\(aEnd) / \(b.arrivalDate)…\(bEnd)")
+                continue
+            }
+            // Likewise imported history: Google's own visits can overlap, and a photo stop
+            // the person named is kept beside the imported stay that covers it.
+            let importOwned: Set<TimelineItemOrigin> = [.imported, .photoInferred]
+            if importOwned.contains(a.origin), importOwned.contains(b.origin),
+               a.origin == .imported || b.origin == .imported {
+                result.importOverlaps += 1
                 continue
             }
             if bEnd <= aEnd {
