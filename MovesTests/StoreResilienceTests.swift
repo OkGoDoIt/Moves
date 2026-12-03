@@ -202,10 +202,21 @@ final class StoreResilienceTests: XCTestCase {
         // Fixes are the record of where the person actually was. Nothing may lose them.
         let writerContext = ModelContext(container)
         let repository = SwiftDataTimelineRepository(modelContext: writerContext)
+        // Replay the week and live trip at the end of capture. Using the Mac's clock
+        // eventually puts every fix from this backup outside both replay windows.
+        let photoSource = LocationSampleSource.photoLibrary.rawValue
+        var newest = FetchDescriptor<LocationSample>(
+            predicate: #Predicate { $0.sourceRawValue != photoSource },
+            sortBy: [SortDescriptor(\.timestamp, order: .reverse)]
+        )
+        newest.fetchLimit = 1
+        let replayTime = try XCTUnwrap(writerContext.fetch(newest).first?.timestamp).addingTimeInterval(5 * 60)
         let assembler = DefaultTimelineAssembler(
             repository: repository,
             motionClassifier: RecordingMotionClassifier(),
-            placeNameResolver: NoNamePlaceResolver()
+            placeNameResolver: NoNamePlaceResolver(),
+            now: { replayTime },
+            paceRulesDefaults: nil
         )
 
         var previous = try Self.identities(in: ModelContext(container))
@@ -249,7 +260,7 @@ final class StoreResilienceTests: XCTestCase {
         }
         defer { NotificationCenter.default.removeObserver(willSave) }
         // Full, trip-only, full, trip-only, as capture runs them.
-        let tripSince = Date().addingTimeInterval(-2 * 60 * 60)
+        let tripSince = replayTime.addingTimeInterval(-2 * 60 * 60)
         for pass in 1...4 {
             saves = 0
             currentPass = pass

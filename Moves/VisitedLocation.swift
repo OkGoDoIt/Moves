@@ -2782,8 +2782,10 @@ final class SwiftDataTimelineRepository: TimelineRepository {
     }
 
     func reconcileSampleStays(now: Date, steps: ReconcileStepEvidence) throws -> SampleStayReconciliationResult {
-        try reconcileSampleStays(
-            from: try reconciliationWindowStart(through: now),
+        let start = reconciliationWindowStart(through: now)
+        return try reconcileSampleStays(
+            from: start,
+            inferFrom: start,
             through: now,
             placesThrough: now,
             configuration: SampleStayInference.Configuration(),
@@ -2791,13 +2793,13 @@ final class SwiftDataTimelineRepository: TimelineRepository {
         )
     }
 
-    /// The live trip's part of the week, read exactly as the full week reads it: the same
-    /// stay rules, the same "now", and the same pedometer answers. Only the window is shorter,
-    /// so it never decides a shared stop differently and the full pass has nothing to undo.
+    /// Infer stays with the week's context, then reconcile the part the live trip can affect.
     func reconcileRecentTrip(since: Date, now: Date, steps: ReconcileStepEvidence) throws -> SampleStayReconciliationResult {
-        let start = max(min(since, now).addingTimeInterval(-60 * 60), try reconciliationWindowStart(through: now))
+        let weekStart = reconciliationWindowStart(through: now)
+        let start = max(min(since, now).addingTimeInterval(-60 * 60), weekStart)
         return try reconcileSampleStays(
             from: start,
+            inferFrom: weekStart,
             through: now,
             placesThrough: now,
             configuration: SampleStayInference.Configuration(),
@@ -2808,9 +2810,11 @@ final class SwiftDataTimelineRepository: TimelineRepository {
     func reconcileSampleStays(covering trip: DateInterval) throws -> SampleStayReconciliationResult {
         var configuration = SampleStayInference.Configuration()
         configuration.maximumStillGap = 30 * 60 * 60
+        let start = trip.start.addingTimeInterval(-60 * 60)
         let end = trip.end.addingTimeInterval(60 * 60)
         return try reconcileSampleStays(
-            from: trip.start.addingTimeInterval(-60 * 60),
+            from: start,
+            inferFrom: start,
             through: end,
             placesThrough: end.addingTimeInterval(36 * 60 * 60),
             configuration: configuration,
@@ -2899,24 +2903,28 @@ final class SwiftDataTimelineRepository: TimelineRepository {
 
     private func reconcileSampleStays(
         from windowStart: Date,
+        inferFrom inferenceStart: Date,
         through now: Date,
         placesThrough: Date,
         configuration: SampleStayInference.Configuration,
         steps: ReconcileStepEvidence
     ) throws -> SampleStayReconciliationResult {
-        // A photo's location says where it was taken, which may not be where the person
-        // was: photos arrive from other people with their original place and time.
-        let storedSamples = try samples(from: windowStart, to: now.addingTimeInterval(60))
+        // A running cluster's centre depends on where clustering started. Beginning at
+        // the trip cutoff can turn later fixes from an ongoing stay into a second stop.
+        // Read the same fixes for both scopes and apply the cutoff after inferring stays.
+        let lookback: TimeInterval = 36 * 60 * 60
+        let evidenceSamples = try samples(from: inferenceStart.addingTimeInterval(-lookback), to: now.addingTimeInterval(60))
+            // History photos can arrive from other people with their original location.
             .filter { $0.source != .photoLibrary }
-        let removedSpans = try removedSpans(since: windowStart.addingTimeInterval(-36 * 60 * 60))
-        let points = storedSamples.map { LocationLogPoint(location: $0.asLocation) }
-        let inferred = SampleStayInference.stays(from: points, now: now, configuration: configuration)
-        // The boundary rules read every fix since the earliest stop this pass can touch,
-        // not just the window's: a shorter window (the live trip's) must reach the same
-        // answer about a stop as the full week, or the next full pass would undo it.
-        let placesFrom = windowStart.addingTimeInterval(-36 * 60 * 60)
-        let evidenceSamples = try samples(from: placesFrom, to: now.addingTimeInterval(60))
-            .filter { $0.source != .photoLibrary }
+        let storedSamples = Array(evidenceSamples.drop { $0.timestamp < inferenceStart })
+        let inferred = SampleStayInference.stays(
+            from: storedSamples.map { LocationLogPoint(location: $0.asLocation) },
+            now: now,
+            configuration: configuration
+        ).filter { $0.presenceEnd >= windowStart }
+        // A stay can have started before the usual lookback and still reach the live trip.
+        let firstPlace = min(windowStart, inferred.first?.arrivalDate ?? windowStart).addingTimeInterval(-lookback)
+        let removedSpans = try removedSpans(since: firstPlace)
         let evidence = StopRebuildEvidence(
             samples: evidenceSamples,
             inferred: SampleStayInference.stays(
@@ -2933,7 +2941,7 @@ final class SwiftDataTimelineRepository: TimelineRepository {
         // A dissolved stop no longer caps or splits the stays around it, so those are
         // matched again in the same pass; otherwise the next pass would find them.
         for _ in 0..<3 {
-            places = try placesArriving(from: windowStart.addingTimeInterval(-36 * 60 * 60), through: placesThrough)
+            places = try placesArriving(from: firstPlace, through: placesThrough)
             let clamped = inferred.flatMap { split($0, aroundFarPlaces: places) }
 
             for (index, stay) in clamped.enumerated() {
@@ -3677,7 +3685,7 @@ final class SwiftDataTimelineRepository: TimelineRepository {
 
     /// How far back to read fixes. A week covers a missed visit that is still
     /// on screen, without rewriting the whole diary on every launch.
-    private func reconciliationWindowStart(through end: Date) throws -> Date {
+    private func reconciliationWindowStart(through end: Date) -> Date {
         end.addingTimeInterval(-7 * 24 * 60 * 60)
     }
 
@@ -4038,7 +4046,7 @@ final class SwiftDataTimelineRepository: TimelineRepository {
             let reach = overlaps || sameNamedHandoff || phantom
                 ? Self.overlappingStayMatchDistance
                 : Self.stayMatchDistance
-            guard current.origin == .sensor, next.origin == .sensor, distance <= reach else {
+            guard isAutomaticStop(current), isAutomaticStop(next), distance <= reach else {
                 index += 1
                 continue
             }

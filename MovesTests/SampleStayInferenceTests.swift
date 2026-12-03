@@ -1823,6 +1823,65 @@ final class SampleStayReconciliationTests: XCTestCase {
         XCTAssertEqual(Set(try rebuild.moves().map(\.id)), settled.1)
     }
 
+    /// A trip window starting mid-stay must not split off the later fixes around its door.
+    func testTripWindowStartingInsideAnOpenStayDoesNotCreateAnotherStop() throws {
+        let rebuild = try makeRebuild()
+        let arrival = Date(timeIntervalSinceReferenceDate: 810_000_000)
+        let home = CLLocationCoordinate2D(latitude: 10, longitude: 100)
+        let drift = offset(home, north: -145, east: 0)
+        let door = offset(home, north: 90, east: 0)
+        let stop = try rebuild.visit(home, from: arrival, to: .distantFuture)
+        func time(_ minutes: Double) -> Date { arrival.addingTimeInterval(minutes * 60) }
+        try rebuild.fixes(home, at: [time(0), time(20), time(50), time(100)])
+        _ = try rebuild.repository.appendSamples(from: [CLLocation(
+            coordinate: drift, altitude: 0, horizontalAccuracy: 65, verticalAccuracy: -1, timestamp: time(90)
+        )], source: .significantChange)
+        try rebuild.fixes(door, at: [time(250), time(280), time(310)])
+
+        let steps = ReconcileStepEvidence()
+        let now = time(320)
+        _ = try rebuild.repository.reconcileSampleStays(now: now, steps: steps)
+        XCTAssertEqual(try rebuild.places().map(\.id), [stop.id])
+
+        var saves = 0
+        let observer = NotificationCenter.default.addObserver(forName: ModelContext.didSave, object: rebuild.context, queue: nil) { _ in
+            saves += 1
+        }
+        defer { NotificationCenter.default.removeObserver(observer) }
+        let recent = try rebuild.repository.reconcileRecentTrip(since: time(200), now: now, steps: steps)
+        XCTAssertTrue(recent.newPlaces.isEmpty)
+        XCTAssertTrue(recent.moveLegs.isEmpty)
+        _ = try rebuild.repository.reconcileSampleStays(now: now, steps: steps)
+        XCTAssertEqual(try rebuild.places().map(\.id), [stop.id])
+        XCTAssertNil(stop.departureDate)
+        XCTAssertEqual(saves, 0)
+    }
+
+    func testOverlappingAutomaticStayDoesNotRetireReviewedStay() throws {
+        let rebuild = try makeRebuild()
+        let arrival = Date(timeIntervalSinceReferenceDate: 810_000_000)
+        let home = CLLocationCoordinate2D(latitude: 10, longitude: 100)
+        let automatic = try rebuild.visit(home, from: arrival, to: arrival.addingTimeInterval(3_600))
+        let reviewed = VisitPlace(
+            arrivalDate: arrival.addingTimeInterval(1_800),
+            departureDate: arrival.addingTimeInterval(7_200),
+            latitude: home.latitude,
+            longitude: home.longitude,
+            horizontalAccuracy: 20
+        )
+        reviewed.reviewState = .confirmed
+        reviewed.dayTimeline = automatic.dayTimeline
+        rebuild.context.insert(reviewed)
+        try rebuild.context.save()
+
+        _ = try rebuild.repository.reconcileSampleStays(now: arrival.addingTimeInterval(10_800))
+
+        XCTAssertEqual(try rebuild.places().map(\.id), [automatic.id, reviewed.id])
+        XCTAssertEqual(automatic.departureDate, reviewed.arrivalDate)
+        XCTAssertEqual(reviewed.departureDate, arrival.addingTimeInterval(7_200))
+        XCTAssertEqual(reviewed.reviewState, .confirmed)
+    }
+
     /// Field case: the first walk recorded densely. A stay at a resort, then 23 minutes on
     /// foot (a fix every 4 s, including laps around a garden within 160 m of its own centre),
     /// with a launch one-shot fix five minutes in. Trip-only rebuilds every 150 s, as capture
