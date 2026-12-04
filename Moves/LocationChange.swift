@@ -1226,6 +1226,9 @@ final class MovesLocationCaptureManager: NSObject, ObservableObject, LocationCap
     private static let departureRegionIdentifier = "Moves.capture.departure"
 
     private let manager = CLLocationManager()
+    /// Only the active request owns this manager. Passive and continuous fixes never
+    /// complete the request, and a late callback from a cancelled request has no owner.
+    private var oneShotManager: CLLocationManager?
     private let userDefaults: UserDefaults
     #if targetEnvironment(simulator)
     let isDemoMode = true
@@ -1471,7 +1474,7 @@ final class MovesLocationCaptureManager: NSObject, ObservableObject, LocationCap
         manager.stopUpdatingLocation()
         manager.allowsBackgroundLocationUpdates = false
         manager.showsBackgroundLocationIndicator = false
-        oneShotRequestGate.cancel()
+        cancelOneShotLocation()
         isMonitoring = false
         isStandardLocationRunning = false
         appliedConfiguration = nil
@@ -1491,6 +1494,9 @@ final class MovesLocationCaptureManager: NSObject, ObservableObject, LocationCap
         guard !shouldSkipLiveTracking else { return }
 
         Self.captureLog.notice("Background listening \(isEnabled ? "on" : "off", privacy: .public)")
+        if !isEnabled, !isTemporaryRouteTrackingActive, !isLastMileActive {
+            cancelOneShotLocation()
+        }
         syncCaptureMachine()
         applyTrackingConfiguration()
     }
@@ -1834,6 +1840,7 @@ final class MovesLocationCaptureManager: NSObject, ObservableObject, LocationCap
         manager.pausesLocationUpdatesAutomatically = configuration.pausesLocationUpdatesAutomatically
         manager.showsBackgroundLocationIndicator = showsIndicator
         if configuration.usesStandardLocationUpdates, !isStandardLocationRunning {
+            cancelOneShotLocation()
             manager.startUpdatingLocation()
             isStandardLocationRunning = true
         }
@@ -2366,10 +2373,30 @@ final class MovesLocationCaptureManager: NSObject, ObservableObject, LocationCap
 
     private func requestOneShotLocation(source: LocationSampleSource) {
         guard isAuthorizedForTracking,
+              UIApplication.shared.applicationState == .active,
               isBackgroundLocationListeningEnabled || isTemporaryRouteTrackingActive || isLastMileActive,
-              !isStandardLocationRunning,
-              oneShotRequestGate.begin(source: source, at: .now) else { return }
+              !isStandardLocationRunning else { return }
+        let now = Date.now
+        guard oneShotRequestGate.begin(source: source, at: now) else { return }
+        // A previous request can still be waiting if Core Location never called back.
+        releaseOneShotManager()
+        let manager = CLLocationManager()
+        manager.activityType = self.manager.activityType
+        manager.desiredAccuracy = self.manager.desiredAccuracy
+        manager.delegate = self
+        oneShotManager = manager
         manager.requestLocation()
+    }
+
+    private func releaseOneShotManager() {
+        oneShotManager?.delegate = nil
+        oneShotManager?.stopUpdatingLocation()
+        oneShotManager = nil
+    }
+
+    private func cancelOneShotLocation() {
+        oneShotRequestGate.cancel()
+        releaseOneShotManager()
     }
 
     private func updateBackgroundLocationAllowance() {
@@ -2594,6 +2621,9 @@ final class MovesLocationCaptureManager: NSObject, ObservableObject, LocationCap
             lifecycleObserverTokens.append(
                 center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
                     MainActor.assumeIsolated {
+                        if name == UIApplication.didEnterBackgroundNotification {
+                            self?.cancelOneShotLocation()
+                        }
                         self?.storePendingContinuousFixes(reason: reason, rebuild: .none)
                     }
                 }
@@ -2741,6 +2771,7 @@ final class MovesLocationCaptureManager: NSObject, ObservableObject, LocationCap
 
 extension MovesLocationCaptureManager: @preconcurrency CLLocationManagerDelegate {
     func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
+        guard manager === self.manager else { return }
         handleAuthorization(manager.authorizationStatus)
     }
 
@@ -2797,13 +2828,23 @@ extension MovesLocationCaptureManager: @preconcurrency CLLocationManagerDelegate
     }
 
     func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
+        let pendingOneShotLocationSource: LocationSampleSource?
+        if manager === oneShotManager {
+            pendingOneShotLocationSource = oneShotRequestGate.takeSource(at: .now)
+            releaseOneShotManager()
+            guard pendingOneShotLocationSource != nil else { return }
+        } else {
+            guard manager === self.manager else { return }
+            pendingOneShotLocationSource = nil
+        }
         guard !locations.isEmpty else { return }
 
-        deliveredFixesSinceHeartbeat += locations.count
-        lastDeliveredFixAt = .now
+        if pendingOneShotLocationSource == nil {
+            deliveredFixesSinceHeartbeat += locations.count
+            lastDeliveredFixAt = .now
+        }
         refreshTemporaryRouteTrackingStateIfNeeded()
 
-        let pendingOneShotLocationSource = oneShotRequestGate.takeSource(at: .now)
         guard pendingOneShotLocationSource != nil
             || isTemporaryRouteTrackingActive
             || isLastMileActive
@@ -2811,7 +2852,6 @@ extension MovesLocationCaptureManager: @preconcurrency CLLocationManagerDelegate
         else { return }
 
         if pendingOneShotLocationSource == nil, !isTemporaryRouteTrackingActive, isFollowingTrips {
-            oneShotRequestGate.cancel()
             var followed = locations
             if let configuration = appliedConfiguration, configuration.asksForEveryFix, isStandardLocationRunning {
                 followed = distanceGate.pass(locations, minimumDistance: configuration.distanceFilter)
@@ -2845,8 +2885,6 @@ extension MovesLocationCaptureManager: @preconcurrency CLLocationManagerDelegate
         } else {
             source = .significantChange
         }
-        oneShotRequestGate.cancel()
-
         // A one-shot fix while settled can still show the person has left.
         if isFollowingTrips, !isTemporaryRouteTrackingActive {
             for location in locations {
@@ -2920,9 +2958,15 @@ extension MovesLocationCaptureManager: @preconcurrency CLLocationManagerDelegate
     }
 
     func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {
-        // A failed request must not leave future callbacks tagged as its result.
-        oneShotRequestGate.cancel()
         let nsError = error as NSError
+        if manager === oneShotManager {
+            cancelOneShotLocation()
+            if nsError.domain != kCLErrorDomain || nsError.code != CLError.locationUnknown.rawValue {
+                Self.captureLog.info("Current location request failed (\(nsError.code))")
+            }
+            return
+        }
+        guard manager === self.manager else { return }
 
         if nsError.domain == kCLErrorDomain,
            nsError.code == CLError.locationUnknown.rawValue {
