@@ -1023,6 +1023,56 @@ final class TimelineAssemblerTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(report.removedPlaceCount, 1)
     }
 
+    func testHistoricalDeduplicationPreservesConflictingAndConfirmedPlaceAssignments() throws {
+        let container = try makeInMemoryContainer()
+        let context = ModelContext(container)
+        let start = Date(timeIntervalSince1970: 1_710_000_000)
+        let day = DayTimeline(dayStart: start)
+        let shop = KnownPlace(name: "Shop", latitude: 52.52, longitude: 13.405)
+        let studio = KnownPlace(name: "Studio", latitude: 52.52, longitude: 13.405)
+        context.insert(day)
+        context.insert(shop)
+        context.insert(studio)
+
+        func visit(_ offset: TimeInterval, accuracy: Double, place: KnownPlace? = nil, source: PlaceAssignmentSource = .none) -> VisitPlace {
+            let arrival = start.addingTimeInterval(offset)
+            let visit = VisitPlace(arrivalDate: arrival, departureDate: arrival.addingTimeInterval(600),
+                                   latitude: 52.52, longitude: 13.405, horizontalAccuracy: accuracy)
+            context.insert(visit)
+            visit.dayTimeline = day
+            visit.knownPlace = place
+            visit.assignmentSource = source
+            return visit
+        }
+
+        // The unassigned report is a plausible duplicate of two visits the user
+        // assigned to different places. Neither association should disappear.
+        _ = visit(0, accuracy: 10)
+        _ = visit(4, accuracy: 20, place: shop, source: .user)
+        _ = visit(8, accuracy: 30, place: studio, source: .user)
+
+        // Better GPS can choose the survivor while a weaker report carries the user's choice.
+        let accurate = visit(3_600, accuracy: 10, place: shop, source: .auto)
+        let confirmed = visit(3_604, accuracy: 30, place: shop, source: .user)
+        confirmed.assignmentConfidence = 1
+        try context.save()
+
+        let repository = SwiftDataTimelineRepository(modelContainer: container)
+        _ = try repository.runHistoricalDeduplication()
+
+        let verification = ModelContext(container)
+        let visits = try verification.fetch(FetchDescriptor<VisitPlace>.live())
+        let firstCluster = visits.filter { $0.arrivalDate < start.addingTimeInterval(600) }
+        XCTAssertEqual(firstCluster.count, 2)
+        XCTAssertEqual(Set(firstCluster.compactMap { $0.knownPlace?.id }), [shop.id, studio.id])
+        XCTAssertTrue(firstCluster.allSatisfy { $0.assignmentSource == .user })
+        let combined = try XCTUnwrap(visits.first { $0.id == accurate.id })
+        XCTAssertEqual(visits.count, 3)
+        XCTAssertEqual(combined.knownPlace?.id, shop.id)
+        XCTAssertEqual(combined.assignmentSource, .user)
+        XCTAssertEqual(combined.assignmentConfidence, 1)
+    }
+
     func testHistoricalDeduplicationKeepsDuplicateStayThatFitsSurroundingMoves() throws {
         let container = try makeInMemoryContainer()
         let seedContext = ModelContext(container)

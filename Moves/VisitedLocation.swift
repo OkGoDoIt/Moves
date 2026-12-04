@@ -3507,7 +3507,7 @@ final class SwiftDataTimelineRepository: TimelineRepository {
             guard isAutomaticStop(current), isAutomaticStop(next),
                   let currentEnd = current.departureDate,
                   next.arrivalDate.timeIntervalSince(currentEnd) <= StopBoundaryEvidence.jumpMaximumGap,
-                  !labelsConflict(current, next)
+                  !visitDetailsConflict(current, next)
             else {
                 index += 1
                 continue
@@ -4062,7 +4062,7 @@ final class SwiftDataTimelineRepository: TimelineRepository {
                 continue
             }
 
-            if labelsConflict(current, next) {
+            if visitDetailsConflict(current, next) {
                 index += 1
                 continue
             }
@@ -4121,10 +4121,13 @@ final class SwiftDataTimelineRepository: TimelineRepository {
     static let phantomTripMaximumSeparation: CLLocationDistance = 150
     static let phantomTripMaximumSteps = 60
 
-    private func labelsConflict(_ lhs: VisitPlace, _ rhs: VisitPlace) -> Bool {
+    private func visitDetailsConflict(_ lhs: VisitPlace, _ rhs: VisitPlace) -> Bool {
         let left = lhs.userLabel?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         let right = rhs.userLabel?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         if !left.isEmpty, !right.isEmpty, left != right { return true }
+        let leftNote = lhs.comment?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let rightNote = rhs.comment?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        if !leftNote.isEmpty, !rightNote.isEmpty, leftNote != rightNote { return true }
         if let leftPlace = lhs.knownPlace?.id, let rightPlace = rhs.knownPlace?.id, leftPlace != rightPlace {
             return true
         }
@@ -6014,6 +6017,9 @@ final class SwiftDataTimelineRepository: TimelineRepository {
 
         let canonical = try canonicalPlace(from: duplicateGroup)
         for candidate in duplicateGroup where candidate.id != canonical.id {
+            // An unlabeled anchor can match two incompatible visits. Compare them to
+            // the survivor too, including any identity it has already inherited.
+            guard !visitDetailsConflict(canonical, candidate) else { continue }
             mergePlace(candidate, into: canonical)
             // Capture and imports land here while the timeline is on screen: retire, never delete.
             retire(candidate)
@@ -6028,7 +6034,7 @@ final class SwiftDataTimelineRepository: TimelineRepository {
             destination.departureDate = incoming
         }
 
-        if destination.userLabel?.isEmpty ?? true,
+        if destination.userLabel?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true,
            let userLabel = source.userLabel,
            !userLabel.isEmpty {
             destination.userLabel = userLabel
@@ -6040,7 +6046,7 @@ final class SwiftDataTimelineRepository: TimelineRepository {
             destination.autoLabel = autoLabel
         }
 
-        if destination.comment?.isEmpty ?? true,
+        if destination.comment?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true,
            let comment = source.comment,
            !comment.isEmpty {
             destination.comment = comment
@@ -6050,7 +6056,9 @@ final class SwiftDataTimelineRepository: TimelineRepository {
             destination.dayTimeline = source.dayTimeline
         }
 
-        if destination.knownPlace == nil, let known = source.knownPlace {
+        if let known = source.knownPlace,
+           destination.knownPlace == nil || (destination.knownPlace?.id == known.id
+               && source.assignmentSource == .user && destination.assignmentSource != .user) {
             destination.knownPlace = known
             destination.assignmentSource = source.assignmentSource
             destination.assignmentConfidence = source.assignmentConfidence
@@ -6251,11 +6259,12 @@ final class SwiftDataTimelineRepository: TimelineRepository {
     }
 
     private func isDuplicatePlace(_ lhs: VisitPlace, comparedTo rhs: VisitPlace) -> Bool {
+        guard !visitDetailsConflict(lhs, rhs) else { return false }
         let coordinateDistance = Self.distanceMeters(from: lhs.coordinate, to: rhs.coordinate)
         if abs(lhs.arrivalDate.timeIntervalSince(rhs.arrivalDate)) <= Self.sameVisitArrivalTolerance,
            coordinateDistance <= Self.sameVisitMaximumDistance,
            lhs.origin == .sensor, rhs.origin == .sensor {
-            return !labelsConflict(lhs, rhs)
+            return true
         }
 
         guard coordinateDistance <= Self.placeDedupeDistanceThreshold else {
