@@ -6259,12 +6259,11 @@ final class SwiftDataTimelineRepository: TimelineRepository {
     }
 
     private func isDuplicatePlace(_ lhs: VisitPlace, comparedTo rhs: VisitPlace) -> Bool {
-        guard !visitDetailsConflict(lhs, rhs) else { return false }
         let coordinateDistance = Self.distanceMeters(from: lhs.coordinate, to: rhs.coordinate)
         if abs(lhs.arrivalDate.timeIntervalSince(rhs.arrivalDate)) <= Self.sameVisitArrivalTolerance,
            coordinateDistance <= Self.sameVisitMaximumDistance,
            lhs.origin == .sensor, rhs.origin == .sensor {
-            return true
+            return !visitDetailsConflict(lhs, rhs)
         }
 
         guard coordinateDistance <= Self.placeDedupeDistanceThreshold else {
@@ -6278,12 +6277,15 @@ final class SwiftDataTimelineRepository: TimelineRepository {
 
         switch (lhs.departureDate, rhs.departureDate) {
         case (.none, .none):
-            return true
-        case let (.some(lhsDeparture), .some(rhsDeparture)):
-            return abs(lhsDeparture.timeIntervalSince(rhsDeparture)) <= Self.placeDedupeDepartureWindow
+            break
+        case let (.some(lhsDeparture), .some(rhsDeparture))
+            where abs(lhsDeparture.timeIntervalSince(rhsDeparture)) <= Self.placeDedupeDepartureWindow:
+            break
         default:
             return false
         }
+        // Check saved-place relationships only after the inexpensive time and distance gates.
+        return !visitDetailsConflict(lhs, rhs)
     }
 
     private func collapseDuplicateMoves(around anchor: MoveSegment) throws -> MoveSegment {
