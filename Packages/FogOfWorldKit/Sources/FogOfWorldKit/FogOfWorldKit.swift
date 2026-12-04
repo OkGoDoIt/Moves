@@ -147,6 +147,28 @@ public enum FogError: Error, Equatable {
     case invalidTileID
     case noBitmapEntries
     case outputTooLarge
+    case missingCentralDirectory
+    case unsupportedZipFlags
+    case archiveTooLarge
+}
+
+extension FogError: LocalizedError {
+    public var errorDescription: String? {
+        switch self {
+        case .invalidArchive: "The archive is not a valid ZIP file."
+        case .unsupportedCompression: "The archive uses an unsupported compression method."
+        case .invalidEntry: "A ZIP entry is truncated or has an invalid offset."
+        case .invalidBlock: "A Fog bitmap block has an invalid size."
+        case .invalidChecksum: "A Fog ZIP or bitmap checksum did not match."
+        case .invalidTileName: "A Fog tile filename is not recognized."
+        case .invalidTileID: "A Fog tile identifier is outside the supported world."
+        case .noBitmapEntries: "The archive contains no bitmap-bearing Fog tiles."
+        case .outputTooLarge: "A Fog archive entry exceeds the supported bounded size."
+        case .missingCentralDirectory: "The ZIP central directory is missing or invalid."
+        case .unsupportedZipFlags: "The ZIP entry uses encryption or an unsupported flag."
+        case .archiveTooLarge: "The ZIP archive exceeds the supported bounded size."
+        }
+    }
 }
 
 /// A deliberately small, streaming-friendly native Fog boundary. Moves owns
@@ -158,6 +180,7 @@ public struct FogArchiveReader: Sendable {
     public let summary: FogArchiveSummary
 
     public init(data: Data) throws {
+        let data = data.startIndex == 0 ? data : Data(data)
         self.data = data
         let archive = ZipArchive(data: data)
         let allEntries = try archive.entries()
@@ -210,7 +233,7 @@ private actor FogBlockStreamDecoder {
             let entry = entries[index]
             index += 1
             let payload = try ZipArchive(data: data).data(for: entry)
-            let inflated = try inflate(payload, maximumSize: 32 * 1024 * 1024)
+            let inflated = try inflate(payload, maximumSize: ZipArchive.maximumEntrySize)
             pending = try NativeTile.decode(filename: entry.basename, data: inflated)
             blockIndex = 0
         }
@@ -333,29 +356,96 @@ private struct ZipEntry: Sendable {
 
 private struct ZipArchive: Sendable {
     let data: Data
+    static let maximumArchiveSize = 512 * 1024 * 1024
+    static let maximumEntrySize = 32 * 1024 * 1024
 
     func entries() throws -> [ZipEntry] {
+        guard data.count <= Self.maximumArchiveSize else { throw FogError.archiveTooLarge }
+        guard let endRecord = endOfCentralDirectory() else {
+            throw FogError.missingCentralDirectory
+        }
+
         var result: [ZipEntry] = []
-        var offset = 0
-        while offset + 30 <= data.count {
-            guard readUInt32(at: offset) == 0x04034b50 else { break }
-            let method = readUInt16(at: offset + 8)
-            let checksum = readUInt32(at: offset + 14)
-            let compressedSize = Int(readUInt32(at: offset + 18))
-            let uncompressedSize = Int(readUInt32(at: offset + 22))
-            let nameLength = Int(readUInt16(at: offset + 26))
-            let extraLength = Int(readUInt16(at: offset + 28))
-            let nameStart = offset + 30
-            let end = nameStart + nameLength + extraLength + compressedSize
-            guard end <= data.count else { throw FogError.invalidArchive }
+        let directory = endRecord.directory
+        var offset = directory.lowerBound
+        for _ in 0..<endRecord.count {
+            try Task.checkCancellation()
+            guard offset + 46 <= directory.upperBound, readUInt32(at: offset) == 0x02014b50 else {
+                throw FogError.invalidArchive
+            }
+            let flags = readUInt16(at: offset + 8)
+            guard flags & 0x2041 == 0 else { throw FogError.unsupportedZipFlags }
+            let method = readUInt16(at: offset + 10)
+            let checksum = readUInt32(at: offset + 16)
+            let compressed32 = readUInt32(at: offset + 20)
+            let uncompressed32 = readUInt32(at: offset + 24)
+            let nameLength = Int(readUInt16(at: offset + 28))
+            let extraLength = Int(readUInt16(at: offset + 30))
+            let commentLength = Int(readUInt16(at: offset + 32))
+            guard readUInt16(at: offset + 34) == 0 else { throw FogError.invalidArchive }
+            let localOffset32 = readUInt32(at: offset + 42)
+            let nameStart = offset + 46
+            let end = nameStart + nameLength + extraLength + commentLength
+            guard end <= directory.upperBound else { throw FogError.invalidArchive }
             let name = String(decoding: data[nameStart..<(nameStart + nameLength)], as: UTF8.self)
             guard !name.contains(".."), !name.hasPrefix("/") else { throw FogError.invalidArchive }
+
+            let extra = Data(data[(nameStart + nameLength)..<(nameStart + nameLength + extraLength)])
+            let sizes = try zip64Values(
+                extra: extra,
+                compressed32: compressed32,
+                uncompressed32: uncompressed32,
+                offset32: localOffset32
+            )
+            let compressedSize = try checkedInt(sizes.compressed)
+            let uncompressedSize = try checkedInt(sizes.uncompressed)
+            guard compressedSize <= Self.maximumEntrySize,
+                  uncompressedSize <= Self.maximumEntrySize else {
+                throw FogError.outputTooLarge
+            }
+
+            let localOffset = try checkedInt(sizes.offset)
+            guard localOffset <= directory.lowerBound - 30,
+                  readUInt32(at: localOffset) == 0x04034b50,
+                  readUInt16(at: localOffset + 6) == flags,
+                  readUInt16(at: localOffset + 8) == method else {
+                throw FogError.invalidEntry
+            }
+            let localNameLength = Int(readUInt16(at: localOffset + 26))
+            let localExtraLength = Int(readUInt16(at: localOffset + 28))
+            let localNameStart = localOffset + 30
+            let dataOffset = localNameStart + localNameLength + localExtraLength
+            guard dataOffset <= directory.lowerBound,
+                  compressedSize <= directory.lowerBound - dataOffset,
+                  data[localNameStart..<(localNameStart + localNameLength)] == data[nameStart..<(nameStart + nameLength)] else {
+                throw FogError.invalidEntry
+            }
+            // Descriptor-based ZIP writers fill the CRC and sizes after the payload.
+            // The directory supplies these values even when the local header has none.
+            if flags & 0x0008 == 0 {
+                let localCompressed = readUInt32(at: localOffset + 18)
+                let localUncompressed = readUInt32(at: localOffset + 22)
+                guard readUInt32(at: localOffset + 14) == checksum,
+                      (localCompressed == UInt32.max || UInt64(localCompressed) == sizes.compressed),
+                      (localUncompressed == UInt32.max || UInt64(localUncompressed) == sizes.uncompressed) else {
+                    throw FogError.invalidEntry
+                }
+            }
+
             let kind: FogArchiveKind?
             if name.hasPrefix("Sync/") { kind = .sync }
             else if name.hasPrefix("Model/") { kind = .fwss }
             else { kind = nil }
             if let kind {
-                result.append(ZipEntry(name: name, method: method, checksum: checksum, compressedSize: compressedSize, uncompressedSize: uncompressedSize, dataOffset: nameStart + nameLength + extraLength, kind: kind))
+                result.append(ZipEntry(
+                    name: name,
+                    method: method,
+                    checksum: checksum,
+                    compressedSize: compressedSize,
+                    uncompressedSize: uncompressedSize,
+                    dataOffset: dataOffset,
+                    kind: kind
+                ))
             }
             offset = end
         }
@@ -365,14 +455,11 @@ private struct ZipArchive: Sendable {
     func data(for entry: ZipEntry) throws -> Data {
         let end = entry.dataOffset + entry.compressedSize
         guard end <= data.count else { throw FogError.invalidArchive }
-        // Native tile decoding already has this bound. Do not let an untrusted
-        // ZIP header expand the outer payload beyond the native format's budget.
-        guard entry.uncompressedSize <= 32 * 1024 * 1024 else { throw FogError.outputTooLarge }
         let payload = Data(data[entry.dataOffset..<end])
         let decoded: Data
         switch entry.method {
         case 0: decoded = payload
-        case 8: decoded = try inflate(payload, maximumSize: 32 * 1024 * 1024)
+        case 8: decoded = try inflate(payload, maximumSize: Self.maximumEntrySize)
         default: throw FogError.unsupportedCompression
         }
         guard decoded.count == entry.uncompressedSize, crc32(decoded) == entry.checksum else {
@@ -386,6 +473,76 @@ private struct ZipArchive: Sendable {
     }
     private func readUInt32(at offset: Int) -> UInt32 {
         UInt32(data[offset]) | UInt32(data[offset + 1]) << 8 | UInt32(data[offset + 2]) << 16 | UInt32(data[offset + 3]) << 24
+    }
+
+    private struct EndRecord {
+        let count: Int
+        let directory: Range<Int>
+    }
+
+    private func endOfCentralDirectory() -> EndRecord? {
+        let minimum = 22
+        guard data.count >= minimum else { return nil }
+        let lowerBound = max(0, data.count - (65_535 + minimum))
+        for offset in stride(from: data.count - minimum, through: lowerBound, by: -1) {
+            guard readUInt32(at: offset) == 0x06054b50 else { continue }
+            let count = Int(readUInt16(at: offset + 10))
+            let size = Int(readUInt32(at: offset + 12))
+            let centralOffset = Int(readUInt32(at: offset + 16))
+            let commentLength = Int(readUInt16(at: offset + 20))
+            guard offset + minimum + commentLength == data.count else { continue }
+            // ZIP64 is accepted only when all values fit in the classic record;
+            // the native Fog files we support are bounded well below this limit.
+            guard readUInt16(at: offset + 4) == 0, readUInt16(at: offset + 6) == 0,
+                  Int(readUInt16(at: offset + 8)) == count, count != 0xffff,
+                  centralOffset <= offset, size <= offset - centralOffset,
+                  count <= size / 46 else { continue }
+            return EndRecord(count: count, directory: centralOffset..<(centralOffset + size))
+        }
+        return nil
+    }
+
+    private func zip64Values(
+        extra: Data,
+        compressed32: UInt32,
+        uncompressed32: UInt32,
+        offset32: UInt32
+    ) throws -> (compressed: UInt64, uncompressed: UInt64, offset: UInt64) {
+        var compressed = UInt64(compressed32)
+        var uncompressed = UInt64(uncompressed32)
+        var offset = UInt64(offset32)
+        guard compressed32 == UInt32.max || uncompressed32 == UInt32.max || offset32 == UInt32.max else {
+            return (compressed, uncompressed, offset)
+        }
+        var cursor = 0
+        while cursor + 4 <= extra.count {
+            let header = UInt16(extra[cursor]) | UInt16(extra[cursor + 1]) << 8
+            let length = Int(UInt16(extra[cursor + 2]) | UInt16(extra[cursor + 3]) << 8)
+            cursor += 4
+            guard cursor + length <= extra.count else { throw FogError.invalidEntry }
+            if header == 0x0001 {
+                var valueCursor = cursor
+                func readValue() throws -> UInt64 {
+                    guard valueCursor + 8 <= cursor + length else { throw FogError.invalidEntry }
+                    let value = (0..<8).reduce(UInt64(0)) { partial, index in
+                        partial | UInt64(extra[valueCursor + index]) << UInt64(index * 8)
+                    }
+                    valueCursor += 8
+                    return value
+                }
+                if uncompressed32 == UInt32.max { uncompressed = try readValue() }
+                if compressed32 == UInt32.max { compressed = try readValue() }
+                if offset32 == UInt32.max { offset = try readValue() }
+                return (compressed, uncompressed, offset)
+            }
+            cursor += length
+        }
+        throw FogError.invalidEntry
+    }
+
+    private func checkedInt(_ value: UInt64) throws -> Int {
+        guard value <= UInt64(Int.max) else { throw FogError.outputTooLarge }
+        return Int(value)
     }
 }
 
@@ -680,10 +837,14 @@ private func deflate(_ data: Data) throws -> Data {
 }
 
 private func makeStoredZip(files: [(String, Data)]) throws -> Data {
+    guard files.count < UInt16.max else { throw FogError.archiveTooLarge }
     var output = Data()
     var central = Data()
     for (name, payload) in files {
         let nameData = Data(name.utf8)
+        guard payload.count <= ZipArchive.maximumEntrySize else { throw FogError.outputTooLarge }
+        let totalSize = output.count + central.count + nameData.count * 2 + payload.count + 30 + 46 + 22
+        guard totalSize <= ZipArchive.maximumArchiveSize else { throw FogError.archiveTooLarge }
         let offset = output.count
         let checksum = crc32(payload)
         output.append(contentsOf: le32(0x04034b50) + le16(20) + le16(0) + le16(0) + le16(0) + le16(0) + le32(checksum) + le32(UInt32(payload.count)) + le32(UInt32(payload.count)) + le16(UInt16(nameData.count)) + le16(0))

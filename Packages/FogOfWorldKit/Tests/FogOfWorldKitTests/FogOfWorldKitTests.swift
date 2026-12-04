@@ -89,10 +89,66 @@ import Testing
     var archive = try FogArchiveWriter.makeSyncArchive(
         blocks: [FogBlock(tileID: 0, localX: 0, localY: 0, bitmap: FogBitmapBlock(repeating: 0x80))]
     )
-    // Local ZIP header's uncompressed length is not trusted as an allocation limit.
-    for i in 22..<26 { archive[i] = 0xff }
-    do {
-        _ = try await FogArchiveReader(data: archive).decodeAllBlocks()
-        Issue.record("expected oversized archive member to be rejected")
-    } catch let error as FogError { #expect(error == .outputTooLarge) }
+    // Neither ZIP header can raise the decoder's budget.
+    let central = zipCentralOffset(archive)
+    archive[25] = 0x03
+    archive[central + 27] = 0x03
+    #expect(throws: FogError.outputTooLarge) { try FogArchiveReader(data: archive) }
+}
+
+@Test func archiveReadsFogTileWithAStreamingZIPDataDescriptor() async throws {
+    let block = FogBlock(tileID: 0, localX: 0, localY: 0, bitmap: FogBitmapBlock(repeating: 0x80))
+    var archive = try FogArchiveWriter.makeSyncArchive(blocks: [block])
+    let central = zipCentralOffset(archive)
+    let descriptor = [0x50, 0x4b, 0x07, 0x08] + archive[14..<26]
+    archive[6] |= 0x08
+    archive[central + 8] |= 0x08
+    archive.replaceSubrange(14..<26, with: repeatElement(UInt8(0), count: 12))
+    archive.insert(contentsOf: descriptor, at: central)
+    let newCentral = central + descriptor.count
+    let offsetField = archive.count - 6
+    for byte in 0..<4 {
+        archive[offsetField + byte] = UInt8(truncatingIfNeeded: newCentral >> (byte * 8))
+    }
+
+    let reader = try FogArchiveReader(data: archive)
+    #expect(try await reader.decodeAllBlocks() == [block])
+}
+
+@Test func archiveRejectsInvalidDirectoryAndLocalOffsets() throws {
+    let block = FogBlock(tileID: 0, localX: 0, localY: 0, bitmap: FogBitmapBlock(repeating: 0x80))
+    let archive = try FogArchiveWriter.makeSyncArchive(blocks: [block])
+    let central = zipCentralOffset(archive)
+    #expect(throws: FogError.missingCentralDirectory) { try FogArchiveReader(data: archive.prefix(central)) }
+
+    var corrupt = archive
+    corrupt[central + 42] = 0x01
+    #expect(throws: FogError.invalidEntry) { try FogArchiveReader(data: corrupt) }
+}
+
+@Test func archiveReadsZIP64EntryOffsetsAndRejectsAnOffsetOutsideTheFile() async throws {
+    let block = FogBlock(tileID: 0, localX: 0, localY: 0, bitmap: FogBitmapBlock(repeating: 0x80))
+    var archive = try FogArchiveWriter.makeSyncArchive(blocks: [block])
+    let central = zipCentralOffset(archive)
+    let directoryEnd = archive.count - 22
+    let zip64Offset = Data([0x01, 0x00, 0x08, 0x00] + Array(repeating: 0, count: 8))
+    archive[central + 30] = UInt8(zip64Offset.count)
+    archive.replaceSubrange((central + 42)..<(central + 46), with: repeatElement(UInt8.max, count: 4))
+    archive.insert(contentsOf: zip64Offset, at: directoryEnd)
+    let directorySize = directoryEnd - central + zip64Offset.count
+    let sizeField = archive.count - 10
+    for byte in 0..<4 {
+        archive[sizeField + byte] = UInt8(truncatingIfNeeded: directorySize >> (byte * 8))
+    }
+    #expect(try await FogArchiveReader(data: archive).decodeAllBlocks() == [block])
+
+    // Int.max is representable but adding a local-header length to it would overflow.
+    archive.replaceSubrange((directoryEnd + 4)..<(directoryEnd + 12),
+                            with: [0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0x7f])
+    #expect(throws: FogError.invalidEntry) { try FogArchiveReader(data: archive) }
+}
+
+private func zipCentralOffset(_ archive: Data) -> Int {
+    let field = archive.count - 6
+    return (0..<4).reduce(0) { $0 | (Int(archive[field + $1]) << ($1 * 8)) }
 }
