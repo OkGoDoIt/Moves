@@ -1,6 +1,45 @@
-# Upstream integration review — November 9, 2026
+# Upstream integration
 
-## Scope and agreed direction
+## December 4, 2026 review
+
+Reviewed upstream [`f936998d`](https://github.com/holgerkrupp/Moves/commit/f936998dc6ea3532b6fab4fcc0e2bd19c7a20562)
+against fork `86e0ff61` (build 93). The [delta since the November review](https://github.com/holgerkrupp/Moves/compare/1f11daf802b2a7c0a531509a3b290425bec03a38...f936998dc6ea3532b6fab4fcc0e2bd19c7a20562)
+contains 35 commits and 52 changed files, including replayed performance commits.
+The Git merge base remains `4f46a9b3`. A whole-tree merge would cross the earlier
+deferred product decisions as well as the new code. Git reported 36 conflicting paths,
+including capture, schema, iCloud, destination uploads, Watch, map rendering, and signing.
+This pass integrates
+the relevant changes locally and records their upstream provenance for the next review.
+Use `f936998d` as the next **review** baseline and consult both ledgers for pending ideas.
+
+| Area and upstream source | Fork decision |
+| --- | --- |
+| Capture and startup (`52c9703d`) | Adopt isolated one-shot Core Location callbacks in the existing request gate. Only the current foreground request can consume its result. Passive/continuous fixes keep their source and heartbeat accounting. The request cancels on backgrounding, stop, or transition to a standard location session. The existing 45-second cooldown and 20-second result window govern retries, with no extra timer or persistent background location session. The process-owned capture manager already starts after the schema upgrade on location relaunch, and the pipeline already flushes buffered fixes under a background assertion. Keep the fork's authorization flow, capture configurations, recorded-fix batching, and Dynamic Island policy. |
+| Regular Place recognition and legacy identities (`bccdc067`, `9da8a78e`) | Adapt the identity safeguard to `KnownPlace`. Automatic visit deduplication protects conflicting saved-place identities, names, and notes even when an unassigned report matches both candidates. When two reports agree on the place, a confirmed assignment survives a better GPS report winning the merge. The fork already recognizes learned places during stay and import rebuilding. Upstream's provisional and endpoint-only label suggestions are potential presentation enhancements for our existing naming policy. |
+| Fog of World archives (`78c624a6`) | Port the central-directory reader for ZIP entries that carry CRC and sizes in a trailing descriptor. Preserve the fork's pull-based tile decoding, cancellation, and expansion limits. Validate local offsets, headers, lengths, and CRCs, and keep output within the reader's supported classic ZIP bounds. Dated and undated coverage still use the existing map and data flow. |
+| Exploration preparation and country facts (`78c624a6`, `7a4e76b0`, `96661f60`, `f936998d`) | Upstream now persists per-source raster cursors, queue generations, and incremental country facts, then checks SwiftData history before publishing long-running source scans. Our Heat/Fog pyramid commits independently by month in SQLite, checks month signatures, and resumes by skipping committed months. Keep that architecture and its charging-time task. A scoped history token could help detect geometry or fix edits that leave month signatures unchanged, if production evidence warrants the extra history work. Current country and city insights continue to use dated stays and offline geography. |
+| Journey reconstruction and route matching (`51b68185`, `8bf5c9f2` through `0c4985ee`, `069c9b54`) | Keep the fork's continuous-fix pipeline and `SampleStayInference`, with bounded trip/week rebuild scopes, local-day filing, per-leg modes, and protected edits, imports, and tombstones. Upstream's manual day reconstruction and sample-only recovery are separate user operations. Turning all usable fixes on a sparse day into one recovery move can bridge long unobserved gaps. The fork already bypasses MapKit transit geometry for trains. Upstream's explicit Overpass lookup sends rounded journey areas to another service, which changes the fork's network and privacy behavior. |
+| Day navigation, timeline presentation, and statistics (`52bdbf68`, replayed #176–#180, `51b68185`, `9199f11c`) | The upstream pager bug concerns eviction from a window of stored days. The fork pages over calendar keys with one persistent map and keeps launch/deep-link selection independent of that window. The retired Statistics & Search sheet has been replaced with Places and Insights, which already copy values for background reads. Automatic rebuilds retire models until the next safe launch instead of deleting rows a view may still hold. Keep the fork's existing pagination, map, and lifetime rules. |
+| Sync, startup configuration, and other surfaces (`52c9703d`, `069c9b54`, `96661f60`) | Upstream's simulator backend handles its cross-device leases, and a successful iCloud import schedules its Exploration worker. The fork's existing singleton store, local raw-point destination cursors, Watch transfer queue, and local-only simulator require neither dependency. Native Mac and multiple recorders remain deferred. Raw-fix CSV and separate share actions are distinct product choices. The fork already offers recorded-fix inspection and privacy-filtered exports, so a future CSV option should extend that exporter and its privacy tests. Keep fork signing, build numbering, instructions, and translations for the fork's current surfaces. |
+
+### December verification
+
+- The full iPhone 17 simulator suite ran before and after integration. The baseline
+  ran 756 cases and the candidate ran 757. Both skipped 13 and failed only
+  `StoreResilienceTests.testRealStoreOpensAndKeepsEveryRow`. On the December 3 backup
+  copy, alternating the week and recent-trip rebuilds repeatedly recreated the same
+  stop and trip without new fixes. The same nine assertions failed and the four passes
+  made the same `2, 3, 1, 3` saves in both runs. The raw-fix count and the user-label
+  preservation assertions passed. The new saved-place regression passed.
+- All 10 FogOfWorldKit tests passed, including classic ZIP, trailing data descriptors,
+  per-entry ZIP64 offsets, corrupt offsets, CRC validation, and bounded expansion.
+- The generic device build compiled the app, Watch, widgets, and Quick Look extensions
+  without signing. The compact iPhone simulator rendered the demo timeline. Live
+  battery, background capture, Watch delivery, and CloudKit remain hardware checks.
+
+## November 9, 2026 review
+
+### Scope and agreed direction
 
 Upstream: [holgerkrupp/Moves](https://github.com/holgerkrupp/Moves), fetched through
 `1f11daf802b2a7c0a531509a3b290425bec03a38` (October 29). Common ancestor:
@@ -18,7 +57,7 @@ are not implemented by that patch. Upstream's remaining changes must remain
 discoverable: do not make an `ours` merge of the entire upstream tip merely to
 record that it was reviewed.
 
-## Feature-by-feature assessment
+### Feature-by-feature assessment
 
 | Area | What upstream actually provides | Fork overlap and recommendation |
 | --- | --- | --- |
@@ -46,7 +85,7 @@ record that it was reviewed.
 | Backup | Actor-confined export and shared daily-job claim. | **Keep our complete backup behavior.** Our fork already repaired completeness issues. A shared daily filename/claim is not enough to prove two devices have the same history. See shared work below. |
 | Help, measurement formatting, platform polish | Offline topic library, Mac help, localized formatting, platform guards, icon metadata preservation, and project/signing changes. | **Adapt supporting pieces.** Help must describe our actual interface and semantics. Keep xcconfig-driven identity and current privacy rules. Icon generation metadata preservation is in the safety patch. Avoid importing generated build output, user state, or upstream agent instructions. |
 
-## Shared background jobs: what it does and what needs changing
+### Shared background jobs: what it does and what needs changing
 
 The source is [`CrossDeviceWorkCoordinator.swift`](https://github.com/holgerkrupp/Moves/blob/1f11daf802b2a7c0a531509a3b290425bec03a38/Moves/CrossDeviceWorkCoordinator.swift).
 It is a distributed lease, not a general job scheduler. A deterministic work key
@@ -94,7 +133,7 @@ but start from explicit per-device recording and destination ownership. Use
 leases only for truly shared side effects whose work identity and recovery are
 defined. Keep deterministic inference idempotent and local caches device-local.
 
-## Implemented broader integration
+### Implemented broader integration
 
 Workstream: WS4 (maps/routes), WS6 (files), WS8 (Places/Insights), and WS12
 (reliability), composed into the existing iOS app. Source baseline is the reviewed
@@ -112,7 +151,7 @@ upstream tip above. This is an adaptation, not a wholesale merge of its schema o
 | Country insight | Bundled upstream Natural Earth country boundaries fill missing country codes for visit statistics offline, without changing stored visits or counting flight lines as visits. Existing city/country analytics and dates remain. No new network geocoding or administrative-region guesses. |
 | Flight geometry | True spherical interpolation replaces the fork's decorative Bezier arc. Antipodes and date-line crossings are handled, including split map/snapshot strokes. Original recorded geometry and explicit route edits remain intact. No airline lookup service or invented flight metadata. |
 
-### Deliberately retained or deferred
+#### Deliberately retained or deferred
 
 - **Mac browsing, multiple recording devices, and shared CloudKit work leases:**
   deferred at Roger's explicit request. No device provenance migration or shared
@@ -138,7 +177,7 @@ The assessment table above is the original option review. This implementation
 ledger supersedes its proposed ordering and any “remain to integrate” wording for
 features completed here. Deferred features remain discoverable for future work.
 
-## Initial safety adaptations and provenance
+### Initial safety adaptations and provenance
 
 | Adaptation | Upstream evidence | Fork-specific handling |
 | --- | --- | --- |
@@ -149,7 +188,7 @@ features completed here. Deferred features remain discoverable for future work.
 | Nested sync errors | `06ede165`, current `SyncDiagnostics.swift` | Reuse existing status vocabulary; bounded traversal of underlying, multiple, and partial failures; prefer actionable account/quota problems. No reset or extra retries. |
 | Icon metadata preservation | `354f3297`, `Scripts/generate-icon-previews.sh` | Replace only generated icon entries so platform preprocessor lines and identity metadata survive. |
 
-## Ongoing upstream process
+### Ongoing upstream process
 
 - Keep this fork derivative, with upstream commits and their authors available.
   There is no plan to push our product direction upstream.
@@ -166,7 +205,7 @@ features completed here. Deferred features remain discoverable for future work.
   copy, and exercise real devices for claims about energy, Watch delivery, and
   CloudKit. Simulator success is not physical battery/sync verification.
 
-## Verification
+### Verification
 
 Safety adaptation commit: `2f8fa55a2ddd030b9da5da493d1aa341bfc0af96`,
 incorporated by the concurrent main owner as `3b62e659`.
@@ -192,7 +231,7 @@ delivery were not verified by these simulator/package tests. Device deployment
 belongs to the concurrent main owner.
 The original safety run does not validate the broader integration; its separate verification record follows.
 
-## Broader integration validation — November 9
+### Broader integration validation — November 9
 
 The combined branch includes the separately reviewed automatic-mode controls
 (`ea6a976b`, `6affd953`) and compact-phone polish (`0b4ae17e`, `6734102`).
@@ -234,7 +273,7 @@ The primary working checkout and the walking phone's build 44 were left untouche
   still need device verification. No claim of zero battery regression is inferred
   from simulator tests. Mac browsing and multiple recorders remain deferred.
 
-## Reviewed commit range
+### Reviewed commit range
 
 The complete fetched range is retained here so later work can revisit a feature
 without treating a postponed integration as permanently rejected. Merge commits
