@@ -13,6 +13,10 @@ actor DiagnosticsLog {
     /// The file rolls over to `moves.1.log` at this size, so at most two files exist.
     private static let maximumBytes = 2_000_000
     private static let exportInterval: Duration = .seconds(300)
+    /// A start nobody saw is often suspended within seconds and ended before it runs again
+    /// (build 104's first one ran three minutes and left only its launch line). Its first
+    /// lines are written 5 and 30 seconds in, or they are never written.
+    private static let earlyExports: [Duration] = [.seconds(5), .seconds(25)]
 
     /// Entries after this moment have not been written yet.
     private var cursor = Date().addingTimeInterval(-120)
@@ -38,6 +42,10 @@ actor DiagnosticsLog {
         let build = info?["CFBundleVersion"] as? String ?? "?"
         append(["\(formatter.string(from: .now)) ---- launch, version \(version) build \(build) ----"])
         timer = Task { [weak self] in
+            for wait in Self.earlyExports {
+                try? await Task.sleep(for: wait)
+                await self?.export()
+            }
             while !Task.isCancelled {
                 try? await Task.sleep(for: Self.exportInterval)
                 await self?.export()

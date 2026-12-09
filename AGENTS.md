@@ -170,7 +170,9 @@ What that record showed on Roger's phone (Dec 2026, builds 93–103):
   logs "Started in the background: timeline waits" and holds about 24 MB; the timeline
   with its map holds several times that. The simulator cannot start an app in the
   background: launch with `SIMCTL_CHILD_MOVES_START_UNSEEN=1`, open another app, and
-  come back, and the first time in front stands in for that start.
+  come back, and the first time in front stands in for that start. `DiagnosticsLog` writes
+  its file 5 and 30 seconds into every start, then every five minutes: build 104's first
+  background start ran three minutes, was ended by iOS, and left only its launch line.
 - The capture policy itself was not the waste: on build 103 the sessions that looked like
   false starts were a real departure underground, where fixes are too poor to show movement.
   Do not shorten the settle times on that evidence.
