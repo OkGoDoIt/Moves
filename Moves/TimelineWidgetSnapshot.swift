@@ -1,4 +1,5 @@
 import Foundation
+import os
 import SwiftData
 import WidgetKit
 #if canImport(CoreLocation)
@@ -12,26 +13,48 @@ extension TimelineWidgetSnapshotStore {
     private static let encoder = JSONEncoder()
 
     static func save(_ snapshot: TimelineWidgetSnapshot) {
-        guard let data = try? encoder.encode(snapshot) else { return }
-        MovesWidgetSharedStore.userDefaults.set(data, forKey: MovesWidgetSharedStore.snapshotKey)
-        WidgetCenter.shared.reloadAllTimelines()
-
+        // Most saves to the timeline leave today's numbers and route as they were. Writing
+        // those again reloaded every widget and sent the watch a new copy each time.
+        let stored = MovesWidgetSharedStore.userDefaults.data(forKey: MovesWidgetSharedStore.snapshotKey)
+        let isUnchanged = stored
+            .flatMap { try? JSONDecoder().decode(TimelineWidgetSnapshot.self, from: $0) }?
+            .hasSameContent(as: snapshot) ?? false
+        if !isUnchanged {
+            guard let data = try? encoder.encode(snapshot) else { return }
+            MovesWidgetSharedStore.userDefaults.set(data, forKey: MovesWidgetSharedStore.snapshotKey)
+            WidgetCenter.shared.reloadAllTimelines()
+            #if os(iOS)
+            TimelineWidgetSnapshotPhoneRelay.sendToWatch(data)
+            #endif
+            return
+        }
         #if os(iOS)
-        TimelineWidgetSnapshotPhoneRelay.sendToWatch(data)
+        // The same day again, but the watch missed it when it was new.
+        if let stored, TimelineWidgetSnapshotPhoneRelay.owesWatch {
+            TimelineWidgetSnapshotPhoneRelay.sendToWatch(stored)
+        }
         #endif
     }
 }
 
 #if os(iOS)
 enum TimelineWidgetSnapshotPhoneRelay {
+    private static let owed = OSAllocatedUnfairLock(initialState: false)
+
+    /// True when the newest snapshot could not be handed over because the link to the
+    /// watch was not up yet.
+    static var owesWatch: Bool { owed.withLock { $0 } }
+
     static func sendToWatch(_ data: Data) {
         guard WCSession.isSupported() else { return }
 
         let session = WCSession.default
-        guard session.activationState == .activated,
-              session.isPaired,
-              session.isWatchAppInstalled
-        else { return }
+        guard session.activationState == .activated else {
+            owed.withLock { $0 = true }
+            return
+        }
+        owed.withLock { $0 = false }
+        guard session.isPaired, session.isWatchAppInstalled else { return }
 
         try? session.updateApplicationContext([
             MovesWidgetSharedStore.snapshotKey: data
@@ -58,6 +81,17 @@ enum TimelineWidgetSnapshotPublisher {
         }
     }
 
+    /// Publishes today's snapshot and returns once it is saved, for callers iOS may suspend
+    /// as soon as they finish. Capture calls this after each stay rebuild, which is when
+    /// today's stops and trips change while no view is on screen.
+    static func publishTodayAndWait(from container: ModelContainer, now: Date = .now) async {
+        let key = DayTimeline.makeDayKey(for: now)
+        await Task.detached(priority: .utility) {
+            guard let snapshot = snapshot(forDayKey: key, in: ModelContext(container)) else { return }
+            TimelineWidgetSnapshotStore.save(snapshot)
+        }.value
+    }
+
     /// Today's snapshot read on `context`, or nil when the day has no row yet.
     static func snapshot(forDayKey key: String, in context: ModelContext) -> TimelineWidgetSnapshot? {
         // The day's trips and their fixes come in with the fetch, so building the snapshot
@@ -74,6 +108,17 @@ enum TimelineWidgetSnapshotPublisher {
 }
 
 extension TimelineWidgetSnapshot {
+    /// Whether the widgets would draw `other` exactly as they draw this one.
+    func hasSameContent(as other: TimelineWidgetSnapshot) -> Bool {
+        dayKey == other.dayKey
+            && dayTitle == other.dayTitle
+            && totalDistanceMeters == other.totalDistanceMeters
+            && visitedLocationCount == other.visitedLocationCount
+            && moveCount == other.moveCount
+            && transportMetrics == other.transportMetrics
+            && routePoints == other.routePoints
+    }
+
     static func make(from dayTimeline: DayTimeline) -> TimelineWidgetSnapshot {
         var distanceByMode: [TransportMode: Double] = [:]
 

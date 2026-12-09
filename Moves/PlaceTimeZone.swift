@@ -455,7 +455,10 @@ enum PlaceClock {
     }
 
     /// The zone's short name ("PDT") at `moment` when that clock is not the phone's, else nil.
-    static func foreignAbbreviation(of zone: TimeZone, at moment: Date, phone: TimeZone = .current) -> String? {
+    ///
+    /// The phone's clock is the app's default zone, which a test can set. `TimeZone.current`
+    /// is the system's and cannot be: the test of this passed only on a Mac in Vietnam.
+    static func foreignAbbreviation(of zone: TimeZone, at moment: Date, phone: TimeZone = NSTimeZone.default) -> String? {
         guard zone.secondsFromGMT(for: moment) != phone.secondsFromGMT(for: moment) else { return nil }
         return zone.abbreviation(for: moment) ?? zone.identifier
     }

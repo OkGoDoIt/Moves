@@ -659,6 +659,7 @@ private struct TimelineLiveDayMapLayer: View {
 
 private struct TimelineLiveDayMapView: View {
     @Bindable var model: TimelineDayMapModel
+    @Environment(\.scenePhase) private var scenePhase
     @AppStorage(MapMarkerDisplaySettings.showsBigMarkersKey) private var showsBigMarkers = false
     @AppStorage(MapRouteShadingSettings.shadeRoutesBySpeedKey) private var shadeRoutesBySpeed = true
 
@@ -675,7 +676,8 @@ private struct TimelineLiveDayMapView: View {
                 selection: model.selection,
                 filteredModes: model.filteredModes,
                 showsBigMarkers: showsBigMarkers,
-                shadesBySpeed: style != .collapsed && shadeRoutesBySpeed
+                shadesBySpeed: style != .collapsed && shadeRoutesBySpeed,
+                showsUserLocation: scenePhase != .background
             )
         )
         .accessibilityLabel(String(localized: "Day map"))
@@ -708,6 +710,11 @@ private struct TimelineDayMapCanvas: UIViewRepresentable {
         var filteredModes: Set<TransportMode>
         var showsBigMarkers: Bool
         var shadesBySpeed: Bool
+        /// The blue dot, only while the scene is in front. A map that shows it asks Core
+        /// Location for its best accuracy for as long as the process runs, and this map
+        /// lives as long as the app: iOS recorded Moves asking for best accuracy through
+        /// whole trips and on every brief wake at a stop, whatever capture had asked for.
+        var showsUserLocation: Bool
     }
 
     let model: TimelineDayMapModel
@@ -723,7 +730,7 @@ private struct TimelineDayMapCanvas: UIViewRepresentable {
         mapView.isPitchEnabled = false
         mapView.isRotateEnabled = false
         mapView.showsCompass = false
-        mapView.showsUserLocation = true
+        mapView.showsUserLocation = state.showsUserLocation
         mapView.delegate = context.coordinator
         let tap = UITapGestureRecognizer(target: context.coordinator, action: #selector(TimelineDayMapCoordinator.handleTap(_:)))
         tap.delegate = context.coordinator
@@ -813,6 +820,9 @@ private final class TimelineDayMapCoordinator: NSObject, MKMapViewDelegate, UIGe
     func apply(_ state: TimelineDayMapCanvas.Inputs, to mapView: MKMapView) {
         let previous = applied
         applied = state
+        if mapView.showsUserLocation != state.showsUserLocation {
+            mapView.showsUserLocation = state.showsUserLocation
+        }
         let dayChanged = previous == nil
             || previous?.contentVersion != state.contentVersion
             || previous?.selection != state.selection

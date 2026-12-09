@@ -283,7 +283,8 @@ struct MapTabView: View {
         .onChange(of: coverageKey, initial: true) { _, _ in
             requestCoverage()
         }
-        .task {
+        .task(id: followsUserLocation) {
+            guard followsUserLocation else { return }
             await followUserLocation()
         }
         .onReceive(Self.coverageChanges) { _ in
@@ -485,6 +486,15 @@ struct MapTabView: View {
         ))
     }
 
+    /// Whether anything on screen draws the live location: the coverage overlay, in front.
+    ///
+    /// The stream asks Core Location for its best accuracy, for the whole process. Left
+    /// running after the app went to the background, it kept that request alive under
+    /// everyday capture for as long as the Map tab had been the last one open.
+    private var followsUserLocation: Bool {
+        scenePhase == .active && (layer != .routes || routesAsBitmap)
+    }
+
     /// Feeds the clearing around the location dot. Only runs while Heat or Fog is up, and never
     /// asks for permission.
     private func followUserLocation() async {
@@ -506,7 +516,8 @@ struct MapTabView: View {
                     routeContent
                     visitContent
                 }
-                UserAnnotation()
+                // A map that shows the blue dot keeps asking for the live position.
+                if scenePhase != .background { UserAnnotation() }
             }
             .mapStyle(.standard(elevation: .flat, emphasis: .muted))
             .overlay {

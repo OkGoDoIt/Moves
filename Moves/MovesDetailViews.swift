@@ -13,6 +13,7 @@ import SwiftUI
 
 struct PlaceMapDetailView: View {
     @EnvironmentObject private var undoController: AppUndoController
+    @Environment(\.scenePhase) private var scenePhase
     @Environment(\.dismiss) private var dismiss
     @Environment(\.modelContext) private var modelContext
     @Environment(\.timelineEditController) private var editController
@@ -151,7 +152,8 @@ struct PlaceMapDetailView: View {
                     MapLocationDot(tint: MovesPalette.place)
                 }
             }
-            UserAnnotation()
+            // A map that shows the blue dot keeps asking for the live position.
+            if scenePhase != .background { UserAnnotation() }
         }
         .mapStyle(.standard(elevation: .flat, emphasis: .muted))
     }
@@ -437,6 +439,7 @@ struct MoveMapDetailView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.modelContext) private var modelContext
     @Environment(\.openURL) private var openURL
+    @Environment(\.scenePhase) private var scenePhase
     @Bindable var segment: MoveSegment
     @AppStorage(MapMarkerDisplaySettings.showsBigMarkersKey) private var showsBigMarkers = false
     @AppStorage(MapRouteShadingSettings.shadeRoutesBySpeedKey) private var shadeRoutesBySpeed = true
@@ -753,8 +756,9 @@ struct MoveMapDetailView: View {
                     }
                 }
 
-                // Where the person is now; the camera still frames only this trip.
-                UserAnnotation()
+                // Where the person is now; the camera still frames only this trip. Not while
+                // away: a map that shows the blue dot keeps asking for the live position.
+                if scenePhase != .background { UserAnnotation() }
             }
             .simultaneousGesture(manualRouteEditGesture(proxy: proxy))
         }

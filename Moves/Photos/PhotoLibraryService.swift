@@ -379,6 +379,9 @@ final class PhotoLibraryController: ObservableObject {
         self.authorizationStatus = PHPhotoLibrary.authorizationStatus(for: .readWrite)
         ownCameraPeriods = OwnCameraRosterStore(defaults: defaults).load().periods()
         refreshFixStatus()
+        let storedGate = defaults.data(forKey: PhotoRecentPassGate.Record.defaultsKey)
+            .flatMap { try? JSONDecoder().decode(PhotoRecentPassGate.Record.self, from: $0) }
+        recentPassGate = PhotoRecentPassGate(restoring: storedGate, madeUnder: Self.recentPassConditions, now: .now)
 
         historyJob = jobStore.load()
         if historyJob?.needsRereading == true {
@@ -891,6 +894,21 @@ final class PhotoLibraryController: ObservableObject {
         return .library
     }
 
+    /// The build and the settings that decide what a look does with what it finds.
+    private static var recentPassConditions: String {
+        let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? ""
+        return "\(build) fixes=\(PhotoLibrarySettings.usesCameraPhotosAsFixes) photos=\(PhotoLibrarySettings.showsPhotosOnVisits)"
+    }
+
+    /// Records a finished look, in memory and for the next launch.
+    private func recordRecentLook(token: Data?, photosWaitingForFixes: Bool) {
+        recentPassGate.recordLook(token: token, photosWaitingForFixes: photosWaitingForFixes)
+        if let record = recentPassGate.record(madeUnder: Self.recentPassConditions, now: .now),
+           let data = try? JSONEncoder().encode(record) {
+            defaults.set(data, forKey: PhotoRecentPassGate.Record.defaultsKey)
+        }
+    }
+
     /// PhotoKit's persistent change token, archived so two can be compared; nil when
     /// PhotoKit cannot give one.
     private static func libraryChangeToken() -> Data? {
@@ -924,7 +942,7 @@ final class PhotoLibraryController: ObservableObject {
             let found = try await service.geotaggedAssets(in: interval)
             guard !found.isEmpty else {
                 defaults.set(now, forKey: PhotoLibrarySettings.lastAttachPassAtKey)
-                recentPassGate.recordLook(token: token, photosWaitingForFixes: false)
+                recordRecentLook(token: token, photosWaitingForFixes: false)
                 return
             }
             var photosWaitingForFixes = false
@@ -1001,7 +1019,7 @@ final class PhotoLibraryController: ObservableObject {
                 }
             }
             defaults.set(now, forKey: PhotoLibrarySettings.lastAttachPassAtKey)
-            recentPassGate.recordLook(token: token, photosWaitingForFixes: photosWaitingForFixes)
+            recordRecentLook(token: token, photosWaitingForFixes: photosWaitingForFixes)
         } catch {
             // This runs unasked, so a failure belongs in the log, not on a screen.
             Self.log.error("New photo check failed: \(error.localizedDescription, privacy: .public)")

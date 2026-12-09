@@ -294,6 +294,30 @@ private struct MovesRunningContent: View {
     @ObservedObject private var calendarSync: MovesCalendarSync
     private let healthSummaryStore: HealthSummaryStore
     private let healthTimelineSync: HealthTimelineSync
+    /// Whether the scene has been in front of the person since this process started.
+    ///
+    /// iOS starts the app in the background when the person leaves a stop, with nobody
+    /// looking. Building the timeline, its map, and its queries on each of those starts
+    /// cost seconds of processor time and the map's memory, so the views wait until the
+    /// scene first comes forward. Capture does not need them: `MovesRuntime` starts it.
+    @State private var hasComeForward = false
+    /// The work a return to the app starts runs once per return, not again each time
+    /// Control Center or a notification banner briefly takes the scene's focus.
+    @State private var owesReturnWork = true
+    #if DEBUG && targetEnvironment(simulator)
+    /// The simulator cannot start an app in the background. Launched with
+    /// `SIMCTL_CHILD_MOVES_START_UNSEEN=1`, the first time in front counts as that start:
+    /// nothing is built until the scene has gone to the background and come forward again.
+    @State private var pretendsUnseenStart = ProcessInfo.processInfo.environment["MOVES_START_UNSEEN"] == "1"
+    #endif
+
+    /// The scene's phase as the timeline's views see it.
+    private var timelinePhase: ScenePhase {
+        #if DEBUG && targetEnvironment(simulator)
+        if pretendsUnseenStart { return .background }
+        #endif
+        return scenePhase
+    }
 
     init(runtime: MovesRuntime) {
         sharedModelContainer = runtime.container
@@ -323,6 +347,13 @@ private struct MovesRunningContent: View {
                         await TimelineSchemaUpgrader.waitUntilFinished()
                         isUpgradingTimeline = false
                     }
+            } else if !SceneForeground.showsTimeline(hasComeForward: hasComeForward, phase: timelinePhase) {
+                LaunchPlaceholderView()
+                    .onAppear { LaunchLog.mark("Started in the background: timeline waits") }
+                    .onOpenURL { url in
+                        PendingDeepLink.url = url
+                        hasComeForward = true
+                    }
             } else {
                 MovesRootView()
                     .environmentObject(captureManager)
@@ -339,6 +370,15 @@ private struct MovesRunningContent: View {
             }
         }
         .modelContainer(sharedModelContainer)
+        .onChange(of: scenePhase, initial: true) { _, newPhase in
+            #if DEBUG && targetEnvironment(simulator)
+            if pretendsUnseenStart {
+                if newPhase == .background { pretendsUnseenStart = false }
+                return
+            }
+            #endif
+            if newPhase != .background { hasComeForward = true }
+        }
         .onChange(of: scenePhase) { _, newPhase in
             MemoryRelief.sceneChanged(isBackground: newPhase == .background, isActive: newPhase == .active)
             importQueue.sceneChanged(newPhase)
@@ -348,10 +388,12 @@ private struct MovesRunningContent: View {
                 Task(priority: .utility) { await DiagnosticsLog.shared.export() }
             }
             if newPhase == .background {
+                owesReturnWork = true
                 Task(priority: .utility) { await PlaceGeocodeBackfill.stopForegroundTrickle() }
                 MapTileBackgroundTask.schedule()
             }
-            if newPhase == .active {
+            if newPhase == .active, owesReturnWork {
+                owesReturnWork = false
                 DailyTimelineBackup.ensureScheduled()
                 ShareMapAggregateBackgroundTask.scheduleNextRun()
                 PlaceGeocodeBackfill.scheduleNextRun()
@@ -426,6 +468,32 @@ struct BackgroundProcessingSchedule: Sendable {
         // When upgrading an existing request's constraints, preserve its place in time.
         request.earliestBeginDate = existing == nil ? earliestBeginDate : existing?.earliestBeginDate
         return request
+    }
+}
+
+/// When the timeline's views are built.
+enum SceneForeground {
+    /// The views exist once the scene has been anywhere but the background, and stay.
+    static func showsTimeline(hasComeForward: Bool, phase: ScenePhase) -> Bool {
+        hasComeForward || phase != .background
+    }
+}
+
+/// A link that arrived before the timeline's views existed. The root view takes it when
+/// it appears.
+@MainActor
+enum PendingDeepLink {
+    static var url: URL?
+}
+
+/// Stands in for the timeline in a process iOS started in the background. It repeats the
+/// launch screen, so opening Moves then looks like any other launch.
+private struct LaunchPlaceholderView: View {
+    var body: some View {
+        Color.accentColor
+            .ignoresSafeArea()
+            .overlay { Image("LaunchLogo") }
+            .accessibilityHidden(true)
     }
 }
 

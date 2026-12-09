@@ -35,10 +35,14 @@ if [[ -z "$BUNDLE_ID" ]]; then
 fi
 
 echo "Building ${BUNDLE_ID} for device ${DEVICE_UDID}..."
+# A phone that is carried all day runs optimized code. It is still the Debug configuration,
+# so the debug-only screens and settings stay; only the compiler's optimizer is switched
+# on. Unoptimized, every stay rebuild and photo check cost several times the processor time.
 xcodebuild -project Moves.xcodeproj -scheme Moves -configuration Debug \
   -destination "platform=iOS,id=${DEVICE_UDID}" \
   -allowProvisioningUpdates -allowProvisioningDeviceRegistration \
   -derivedDataPath "$DERIVED" \
+  SWIFT_OPTIMIZATION_LEVEL=-O \
   build
 
 echo "Installing ${APP} on ${DEVICE_UDID}..."

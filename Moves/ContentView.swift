@@ -726,6 +726,10 @@ struct ContentView: View {
         // Every save, iCloud change, and new fix lands here, so today's counts need no
         // observers of their own to refresh the widgets.
         .onReceive(historyChanges) { _ in
+                // Away from the screen nobody reads the day index, the widgets follow the
+                // stay rebuild, and returning refreshes all three. Doing them on every save
+                // of a trip's fixes reloaded the widgets twice a minute all the way there.
+                guard scenePhase != .background else { return }
                 refreshDayIndex()
                 publishWidgetSnapshot()
                 cloudDataPresencePublisher.publishSoon()

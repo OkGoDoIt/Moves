@@ -291,6 +291,73 @@ final class CaptureHardeningTests: XCTestCase {
         XCTAssertEqual(assembler.captureRebuildScope(since: .distantPast, at: .now), .week)
     }
 
+    /// iOS ends the app at most stops and starts it again when the person leaves. On the
+    /// phone every one of those starts began by rebuilding the whole week (5 to 19 s).
+    func testARelaunchRemembersTheLastFullRebuildButANewBuildStartsOver() async throws {
+        let suite = "CaptureHardeningTests.weekRebuild.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let schema = Schema(MovesTimelineSchema.models)
+        let container = try ModelContainer(
+            for: schema,
+            configurations: [ModelConfiguration(schema: schema, isStoredInMemoryOnly: true, cloudKitDatabase: .none)]
+        )
+        func launch(build: String) -> DefaultTimelineAssembler {
+            DefaultTimelineAssembler(
+                repository: SwiftDataTimelineRepository(modelContainer: container),
+                motionClassifier: UnknownMotion(),
+                placeNameResolver: NoNames(),
+                weekRebuildRecord: WeekRebuildRecord(defaults: defaults, build: build)
+            )
+        }
+        let tripStart = Date.now.addingTimeInterval(-15 * 60)
+
+        let first = launch(build: "104")
+        XCTAssertEqual(first.captureRebuildScope(since: tripStart, at: .now), .week)
+        await first.reconcile(.week)
+
+        let relaunched = launch(build: "104")
+        XCTAssertEqual(relaunched.captureRebuildScope(since: tripStart, at: .now), .recentTrip(since: tripStart))
+        XCTAssertEqual(
+            relaunched.captureRebuildScope(since: tripStart, at: Date.now.addingTimeInterval(7 * 3_600)), .week,
+            "A stop longer than the recent window still gets the whole week"
+        )
+
+        XCTAssertEqual(launch(build: "105").captureRebuildScope(since: tripStart, at: .now), .week)
+    }
+
+    /// Fixes are saved twice a minute on a trip and most leave today's numbers alone. Each
+    /// save used to reload every widget and send the watch a new copy.
+    func testTheWidgetSnapshotIsTheSameUntilSomethingTheWidgetsDrawChanges() {
+        func snapshot(at date: Date, moves: Int = 2, route: [TimelineWidgetRoutePoint] = []) -> TimelineWidgetSnapshot {
+            TimelineWidgetSnapshot(
+                generatedAt: date,
+                dayKey: "2026-12-09",
+                dayTitle: "Wednesday, Dec 9",
+                totalDistanceMeters: 4_200,
+                visitedLocationCount: 3,
+                moveCount: moves,
+                transportMetrics: [],
+                routePoints: route
+            )
+        }
+        let earlier = snapshot(at: start)
+        XCTAssertTrue(earlier.hasSameContent(as: snapshot(at: start.addingTimeInterval(30))))
+        XCTAssertFalse(earlier.hasSameContent(as: snapshot(at: start, moves: 3)))
+        XCTAssertFalse(earlier.hasSameContent(as: snapshot(
+            at: start, route: [TimelineWidgetRoutePoint(latitude: origin.latitude, longitude: origin.longitude)]
+        )))
+    }
+
+    /// A location wake starts the app with its scene in the background. The timeline, its
+    /// map, and its queries are built only once the person can see them, and then stay.
+    func testTheTimelineIsBuiltOnlyOnceTheSceneComesForward() {
+        XCTAssertFalse(SceneForeground.showsTimeline(hasComeForward: false, phase: .background))
+        XCTAssertTrue(SceneForeground.showsTimeline(hasComeForward: false, phase: .inactive))
+        XCTAssertTrue(SceneForeground.showsTimeline(hasComeForward: false, phase: .active))
+        XCTAssertTrue(SceneForeground.showsTimeline(hasComeForward: true, phase: .background))
+    }
+
     func testRebuildScopesMergeToTheWiderOne() {
         let early = CaptureRebuildScope.recentTrip(since: start)
         let late = CaptureRebuildScope.recentTrip(since: start.addingTimeInterval(600))

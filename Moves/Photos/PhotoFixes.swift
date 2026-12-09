@@ -121,6 +121,45 @@ struct PhotoRecentPassGate: Equatable {
     private(set) var photosWaitingForFixes = false
     private var lastAttemptAt: Date?
 
+    /// What a finished look leaves for the next launch. iOS ends the app at most stops, and
+    /// a gate that had forgotten the library looked again after every one of those starts.
+    struct Record: Codable, Equatable {
+        static let defaultsKey = "Moves.photos.recentPassGate"
+
+        /// A look also matches photos to stays, and a stay is often built after the photo
+        /// was taken. An older record is not used, so a launch looks again by then.
+        static let maximumAge: TimeInterval = 6 * 60 * 60
+
+        var token: Data?
+        var photosWaitingForFixes: Bool
+        /// The build and photo settings the look was made under. Another build, or a
+        /// setting changed since, looks again.
+        var madeUnder: String
+        var lookedAt: Date
+    }
+
+    init() {}
+
+    init(restoring record: Record?, madeUnder: String, now: Date) {
+        guard let record, record.madeUnder == madeUnder else { return }
+        let age = now.timeIntervalSince(record.lookedAt)
+        guard age >= 0, age <= Record.maximumAge else { return }
+        lastToken = record.token
+        hasLooked = true
+        photosWaitingForFixes = record.photosWaitingForFixes
+    }
+
+    /// Nil before the first look.
+    func record(madeUnder: String, now: Date) -> Record? {
+        guard hasLooked else { return nil }
+        return Record(
+            token: lastToken,
+            photosWaitingForFixes: photosWaitingForFixes,
+            madeUnder: madeUnder,
+            lookedAt: now
+        )
+    }
+
     func delayBeforeAttempt(trigger: Trigger, now: Date) -> TimeInterval {
         guard trigger != .access, let lastAttemptAt else { return 0 }
         let elapsed = now.timeIntervalSince(lastAttemptAt)

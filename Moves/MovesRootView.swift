@@ -138,6 +138,10 @@ struct MovesRootView: View {
             )
             applyLaunchJumpIfNeeded()
             presentOnboardingIfNeeded()
+            if let url = PendingDeepLink.url {
+                PendingDeepLink.url = nil
+                handleDeepLink(url)
+            }
         }
         .task {
             // Questions whose reason has gone (a stay that grew long, an answer given

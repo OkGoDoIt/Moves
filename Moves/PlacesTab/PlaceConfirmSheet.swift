@@ -8,6 +8,7 @@ import SwiftUI
 /// The caller owns `name` so the navigation title always shows what the place will be called.
 /// Used on the suggested detail page and in `PlaceConfirmSheet`.
 struct PlaceConfirmForm: View {
+    @Environment(\.scenePhase) private var scenePhase
     let cluster: PlacesSuggestedCluster
     @Binding var name: String
     var onConfirmed: (KnownPlace) -> Void
@@ -92,7 +93,8 @@ struct PlaceConfirmForm: View {
             Annotation(PlaceDisplayNamer.meaningful(name) ?? "", coordinate: cluster.coordinate, anchor: .center) {
                 PlacesCategoryGlyph(category: selectedPreset)
             }
-            UserAnnotation()
+            // A map that shows the blue dot keeps asking for the live position.
+            if scenePhase != .background { UserAnnotation() }
         }
         .mapStyle(.standard(elevation: .flat))
         .mapControls {

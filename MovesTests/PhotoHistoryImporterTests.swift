@@ -713,6 +713,32 @@ final class PhotoHistoryImporterTests: XCTestCase {
         XCTAssertFalse(gate.shouldLook(trigger: .library, token: before))
     }
 
+    /// iOS ends the app at most stops. A gate that forgot the library with the process
+    /// read three days of photos again after every one of those starts.
+    func testRecentPhotoGateRemembersTheLibraryAcrossALaunchForAWhile() throws {
+        let token = Data("token-1".utf8)
+        var gate = PhotoRecentPassGate()
+        XCTAssertNil(gate.record(madeUnder: "104", now: epoch), "nothing to remember before the first look")
+        gate.recordLook(token: token, photosWaitingForFixes: false)
+        let record = try XCTUnwrap(gate.record(madeUnder: "104", now: epoch))
+        let stored = try JSONDecoder().decode(
+            PhotoRecentPassGate.Record.self, from: JSONEncoder().encode(record)
+        )
+
+        let soonAfter = epoch.addingTimeInterval(40 * 60)
+        let relaunched = PhotoRecentPassGate(restoring: stored, madeUnder: "104", now: soonAfter)
+        XCTAssertFalse(relaunched.shouldLook(trigger: .newFixes, token: token))
+        XCTAssertFalse(relaunched.shouldLook(trigger: .library, token: token))
+        XCTAssertTrue(relaunched.shouldLook(trigger: .library, token: Data("token-2".utf8)), "the library changed")
+
+        let nextBuild = PhotoRecentPassGate(restoring: stored, madeUnder: "105", now: soonAfter)
+        XCTAssertTrue(nextBuild.shouldLook(trigger: .library, token: token), "another build or setting looks again")
+        let muchLater = PhotoRecentPassGate(restoring: stored, madeUnder: "104", now: epoch.addingTimeInterval(7 * 3_600))
+        XCTAssertTrue(muchLater.shouldLook(trigger: .library, token: token), "stays built since get their photos")
+        let clockSetBack = PhotoRecentPassGate(restoring: stored, madeUnder: "104", now: epoch.addingTimeInterval(-60))
+        XCTAssertTrue(clockSetBack.shouldLook(trigger: .library, token: token))
+    }
+
     func testRecentPhotoAttemptsShareCooldownAcrossSources() {
         var gate = PhotoRecentPassGate()
         XCTAssertEqual(gate.delayBeforeAttempt(trigger: .library, now: epoch), 0)

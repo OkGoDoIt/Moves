@@ -146,6 +146,36 @@ precedence. See `docs/VISUAL-QA.md` for the current coverage record.
 - Spotlight `IndexedEntityQuery` donates place name + visit time only — never coordinates or comments.
 - Background modes: visit monitoring + significant location changes; temporary high-accuracy route tracking is opt-in and shows a Live Activity.
 
+## Battery
+
+Measure before changing capture. A sysdiagnose (`xcrun devicectl device sysdiagnose`) holds
+iOS's own ledger in `logs/powerlogs/*.PLSQL` (sqlite): `PLLocationAgent_EventForward_ClientStatus`
+lists every location request Moves made with the accuracy iOS saw, `PLLocationAgent_EventBackward_GPSPower`
+when the GPS chip ran, `PLCoalitionAgent_EventInterval_CoalitionInterval` the processor time,
+and `PLBatteryAgent_EventBackward_Battery` the current drawn. Settings → Battery is too coarse.
+What that record showed on Roger's phone (Dec 2026, builds 93–103):
+
+- A standard session at 100 m with no distance filter keeps the GPS chip on and delivers a
+  fix every second, all day. Lowering accuracy does not rest the chip; only stopping the
+  session does. At a settled stop with the departure circle registered, updates are stopped.
+- A map that shows the blue dot (`MKMapView.showsUserLocation`, `UserAnnotation()`,
+  `CLLocationUpdate.liveUpdates()`) asks for best accuracy for as long as the process runs,
+  over whatever capture asked for. Each of them is on only while the scene is in front.
+- iOS ends the app at most stops and starts it again in the background when the person
+  leaves, about eight times a day. Nothing that start does may assume a screen: the
+  timeline's views are not built until the scene first comes forward (`SceneForeground`),
+  the last full-week rebuild and the photo check's state are kept between launches
+  (`WeekRebuildRecord`, `PhotoRecentPassGate.Record`), and the widgets and the watch follow
+  the stay rebuild (`afterRebuild`), not the timeline view's saves. A start nobody saw
+  logs "Started in the background: timeline waits" and holds about 24 MB; the timeline
+  with its map holds several times that. The simulator cannot start an app in the
+  background: launch with `SIMCTL_CHILD_MOVES_START_UNSEEN=1`, open another app, and
+  come back, and the first time in front stands in for that start.
+- The capture policy itself was not the waste: on build 103 the sessions that looked like
+  false starts were a real departure underground, where fixes are too poor to show movement.
+  Do not shorten the settle times on that evidence.
+- `Scripts/install-iphone.sh` builds the Debug configuration with the optimizer on.
+
 ## Store safety
 
 Never hold a model across a delete on another context: touching a row another context deleted aborts the process (`SwiftData/BackingData.swift: This model instance was invalidated`), and nothing can catch it. Long background reads copy values out of a prefetched fetch (see `ShareMapAggregateBuilder`). Use `MovesApp.sharedContainer()`; a second container means a second CloudKit mirror on one file. Anything that deletes rows in bulk at launch goes in `TimelineSchemaUpgrader`, which holds back the timeline UI and background work until it finishes.

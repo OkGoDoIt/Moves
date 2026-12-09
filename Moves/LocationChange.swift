@@ -583,6 +583,11 @@ final class DefaultTimelineAssembler: TimelineAssembler {
     private var runningInputs: (generation: Int, scope: CaptureRebuildScope)?
     /// When the last full-week rebuild read its inputs. Capture narrows later rebuilds to it.
     private(set) var lastWeekRebuildReadAt: Date?
+    /// Keeps that time between launches; nil keeps it for this process only.
+    private let weekRebuildRecord: WeekRebuildRecord?
+    /// Runs after each rebuild, inside its background time. Capture uses it to bring the
+    /// widgets up to date, since a rebuild is when today's stops and trips change.
+    private let afterRebuild: (@MainActor () async -> Void)?
     /// Rebuilds actually run, and the stops and trips the last one changed. For tests and logs.
     private(set) var rebuildCount = 0
     private(set) var lastRebuildChanges = (stops: 0, trips: 0)
@@ -593,7 +598,9 @@ final class DefaultTimelineAssembler: TimelineAssembler {
         placeNameResolver: PlaceNameResolver,
         automaticModes: @escaping () -> AutomaticTransportModes = { .load() },
         now: @escaping () -> Date = Date.init,
-        paceRulesDefaults: UserDefaults? = .standard
+        paceRulesDefaults: UserDefaults? = .standard,
+        weekRebuildRecord: WeekRebuildRecord? = nil,
+        afterRebuild: (@MainActor () async -> Void)? = nil
     ) {
         self.repository = repository
         self.motionClassifier = motionClassifier
@@ -601,6 +608,9 @@ final class DefaultTimelineAssembler: TimelineAssembler {
         self.automaticModes = automaticModes
         self.now = now
         self.paceRulesDefaults = paceRulesDefaults
+        self.weekRebuildRecord = weekRebuildRecord
+        self.afterRebuild = afterRebuild
+        lastWeekRebuildReadAt = weekRebuildRecord?.load()
     }
 
     func ingestLocations(_ locations: [CLLocation], source: LocationSampleSource, reconcile: Bool = true) async {
@@ -802,11 +812,15 @@ final class DefaultTimelineAssembler: TimelineAssembler {
             rebuildCount += 1
             let rebuilt = ContinuousClock.now - started
             try await apply(result)
-            if case .week = scope { lastWeekRebuildReadAt = now }
+            if case .week = scope {
+                lastWeekRebuildReadAt = now
+                weekRebuildRecord?.save(now)
+            }
             let total = ContinuousClock.now - started
             Self.timelineLog.debug(
                 "Rebuilt \(scope, privacy: .public) in \(Self.milliseconds(rebuilt)) ms (\(Self.milliseconds(total)) ms with classification)"
             )
+            await afterRebuild?()
         } catch {
             Self.timelineLog.error("Failed to rebuild stops from fixes: \(error.localizedDescription, privacy: .public)")
         }
@@ -1352,11 +1366,19 @@ final class MovesLocationCaptureManager: NSObject, ObservableObject, LocationCap
     init(modelContainer: ModelContainer, userDefaults: UserDefaults = .standard) {
         self.userDefaults = userDefaults
         let repository = SwiftDataTimelineRepository(modelContainer: modelContainer)
+        var afterRebuild: (@MainActor () async -> Void)?
+        if !ProcessInfo.processInfo.isRunningUnitTests {
+            afterRebuild = {
+                await TimelineWidgetSnapshotPublisher.publishTodayAndWait(from: modelContainer)
+            }
+        }
         let assembler = DefaultTimelineAssembler(
             repository: repository,
             motionClassifier: CoreMotionTransportClassifier(defaults: userDefaults),
             placeNameResolver: CLGeocoderPlaceNameResolver(),
-            automaticModes: { .load(from: userDefaults) }
+            automaticModes: { .load(from: userDefaults) },
+            weekRebuildRecord: WeekRebuildRecord(defaults: userDefaults),
+            afterRebuild: afterRebuild
         )
         self.assembler = assembler
         self.pipeline = CaptureIngestPipeline(assembler: assembler)
@@ -1954,6 +1976,15 @@ final class MovesLocationCaptureManager: NSObject, ObservableObject, LocationCap
             storePendingContinuousFixes(reason: "settled", rebuild: .now(scope), now: now)
             if anchor?.supportsDepartureRegion != true {
                 Self.captureLog.notice("Settled without a precise point; relying on motion, visits, and significant changes")
+            }
+            // iOS suspends the app seconds after an arrival, and often ends it before it
+            // runs again. Lines not in the file by then went with the process: the log of
+            // every trip used to stop minutes before the trip did.
+            if !shouldSkipLiveTracking {
+                Task(priority: .utility) { [pipeline] in
+                    await pipeline.drain()
+                    await DiagnosticsLog.shared.export()
+                }
             }
         case .turnedOff:
             Self.captureLog.notice("Trip following off")

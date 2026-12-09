@@ -7,6 +7,7 @@ struct PlaceDetailView: View {
     let placeID: UUID
 
     @Environment(\.modelContext) private var modelContext
+    @Environment(\.scenePhase) private var scenePhase
     @Environment(\.dismiss) private var dismiss
     @EnvironmentObject private var rootController: MovesRootController
     @Environment(\.undoToastPresenter) private var undoToast
@@ -221,7 +222,8 @@ struct PlaceDetailView: View {
             Annotation(summary.name, coordinate: place.coordinate, anchor: .center) {
                 PlacesCategoryGlyph(category: summary.category)
             }
-            UserAnnotation()
+            // A map that shows the blue dot keeps asking for the live position.
+            if scenePhase != .background { UserAnnotation() }
         }
         .mapStyle(.standard(elevation: .flat, pointsOfInterest: .excludingAll))
         .mapControls {

@@ -258,6 +258,31 @@ enum CaptureRebuildScope: Equatable, Sendable, CustomStringConvertible {
     }
 }
 
+/// When the last full-week rebuild read the store, kept between launches.
+///
+/// iOS ends the app at most settled stops and starts it again when the person leaves. Held
+/// only in memory, the time was lost each time, so every departure began by rebuilding the
+/// whole week (5 to 19 s of work on the phone, eight times a day). Another build starts
+/// over: its rules may read the same week differently.
+struct WeekRebuildRecord {
+    static let key = "Moves.capture.lastWeekRebuild"
+
+    let defaults: UserDefaults
+    var build: String = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? ""
+
+    func load() -> Date? {
+        guard let stored = defaults.dictionary(forKey: Self.key),
+              stored["build"] as? String == build,
+              let seconds = stored["at"] as? Double
+        else { return nil }
+        return Date(timeIntervalSinceReferenceDate: seconds)
+    }
+
+    func save(_ date: Date) {
+        defaults.set(["build": build, "at": date.timeIntervalSinceReferenceDate], forKey: Self.key)
+    }
+}
+
 // MARK: - Policy
 
 enum CapturePolicy {
