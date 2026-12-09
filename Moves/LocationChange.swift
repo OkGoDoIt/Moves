@@ -118,28 +118,45 @@ enum TemporaryRouteTrackingStopNotificationPermissionResult: Equatable {
     case needsSettings
 }
 
-/// Coalesces launch/authorization fixes without starting a timer or GPS session.
-/// A missing callback expires on the next event; failures retain the cooldown.
+/// Coalesces launch and authorization fixes. Failures retain the cooldown.
 /// Upstream uses a 45-second foreground throttle and a 20-second request window.
 struct OneShotLocationRequestGate {
+    static let requestWindow: TimeInterval = 20
+
+    struct Completion {
+        var source: LocationSampleSource?
+        var rebuild: CaptureRebuildScope?
+    }
+
     private var lastRequestedAt: Date?
-    private var pending: (source: LocationSampleSource, expiresAt: Date)?
+    private var pending: (source: LocationSampleSource, expiresAt: Date, rebuild: CaptureRebuildScope?)?
 
     mutating func begin(source: LocationSampleSource, at date: Date) -> Bool {
-        if let lastRequestedAt, date.timeIntervalSince(lastRequestedAt) < 45 { return false }
+        if let lastRequestedAt, (0..<45).contains(date.timeIntervalSince(lastRequestedAt)) { return false }
         lastRequestedAt = date
-        pending = (source, date.addingTimeInterval(20))
+        pending = (source, date.addingTimeInterval(Self.requestWindow), nil)
         return true
     }
 
-    mutating func takeSource(at date: Date) -> LocationSampleSource? {
-        defer { pending = nil }
-        guard let pending, date < pending.expiresAt else { return nil }
-        return pending.source
+    /// One pass can repair the foreground timeline after the requested fix is stored.
+    mutating func deferRebuild(_ scope: CaptureRebuildScope) -> Bool {
+        guard let request = pending else { return false }
+        pending?.rebuild = request.rebuild?.merged(with: scope) ?? scope
+        return true
     }
 
-    mutating func cancel() {
+    mutating func complete(at date: Date) -> Completion {
+        defer { pending = nil }
+        return Completion(
+            source: pending.flatMap { date < $0.expiresAt ? $0.source : nil },
+            rebuild: pending?.rebuild
+        )
+    }
+
+    mutating func cancel() -> CaptureRebuildScope? {
+        let rebuild = pending?.rebuild
         pending = nil
+        return rebuild
     }
 }
 
@@ -592,19 +609,15 @@ final class DefaultTimelineAssembler: TimelineAssembler {
         await withStoreWriteTime {
             storeImmediately(locations, source: source)
             if reconcile {
-                await reconcileSampleStays()
+                await self.reconcile(captureRebuildScope(since: locations.map(\.timestamp).min(), at: now()))
             }
         }
     }
 
     func storeImmediately(_ locations: [CLLocation], source: LocationSampleSource) {
         guard !locations.isEmpty else { return }
-        let writeStarted = Date.now
         do {
-            let samples = try repository.appendSamples(from: locations, source: source)
-            try repository.saveIfNeeded()
-            // A fix the store already had changes nothing a rebuild would read.
-            if samples.contains(where: { $0.createdAt >= writeStarted }) {
+            if try repository.appendCaptureSamples(from: locations, source: source) {
                 storeGeneration += 1
             }
         } catch {
@@ -614,18 +627,20 @@ final class DefaultTimelineAssembler: TimelineAssembler {
 
     func ingestVisit(_ visit: CLVisit) async {
         await withStoreWriteTime {
+            // A delayed visit may amend an older stop, even when its departure is fresh.
+            let scope = captureRebuildScope(since: visit.arrivalDate, at: now())
             // A kilometre-wide visit fix is a cell tower, not a place. The sample
             // is already stored; stays are built from the fixes that are actually
             // near the person.
             guard visit.horizontalAccuracy <= 300 else {
                 Self.timelineLog.info("Skipped a visit whose accuracy was \(Int(visit.horizontalAccuracy)) m")
-                await reconcileSampleStays()
+                await reconcile(scope)
                 return
             }
 
             do {
                 if try repository.visitWasRemoved(visit) {
-                    await reconcileSampleStays()
+                    await reconcile(scope)
                     return
                 }
                 let arrival = visit.arrivalDate
@@ -634,7 +649,7 @@ final class DefaultTimelineAssembler: TimelineAssembler {
                     samples: try repository.samples(from: arrival.addingTimeInterval(-MidFlightVisitFilter.window), to: arrival)
                 ) {
                     Self.timelineLog.info("Skipped a visit reported during a flight")
-                    await reconcileSampleStays()
+                    await reconcile(scope)
                     return
                 }
                 let visitPlace = try repository.addOrUpdateVisit(from: visit)
@@ -646,7 +661,7 @@ final class DefaultTimelineAssembler: TimelineAssembler {
                 print("Failed to build timeline segment: \(error.localizedDescription)")
             }
 
-            await reconcileSampleStays()
+            await reconcile(scope)
         }
     }
 
@@ -680,6 +695,10 @@ final class DefaultTimelineAssembler: TimelineAssembler {
 
     func recentlyWalking(at date: Date) async -> Bool {
         await motionClassifier.recentlyWalking(at: date)
+    }
+
+    func captureRebuildScope(since: Date?, at now: Date) -> CaptureRebuildScope {
+        CapturePolicy.tripRebuildScope(movingSince: since, lastFullRebuildAt: lastWeekRebuildReadAt, now: now)
     }
 
     /// Rebuilds stops from the fixes already on disk, then classifies each new trip.
@@ -756,7 +775,6 @@ final class DefaultTimelineAssembler: TimelineAssembler {
                     return try repository.reconcileRecentTrip(since: since, now: now, steps: stopStepEvidence)
                 }
             }
-            if case .week = scope { lastWeekRebuildReadAt = now }
             // The stop rules may ask about steps the pass has no answer for. Ask the
             // pedometer and rebuild again, until the rules ask nothing new: a question left
             // for the next pass would let that pass decide differently. (Holding the first
@@ -784,6 +802,7 @@ final class DefaultTimelineAssembler: TimelineAssembler {
             rebuildCount += 1
             let rebuilt = ContinuousClock.now - started
             try await apply(result)
+            if case .week = scope { lastWeekRebuildReadAt = now }
             let total = ContinuousClock.now - started
             Self.timelineLog.debug(
                 "Rebuilt \(scope, privacy: .public) in \(Self.milliseconds(rebuilt)) ms (\(Self.milliseconds(total)) ms with classification)"
@@ -847,6 +866,7 @@ final class DefaultTimelineAssembler: TimelineAssembler {
                 ? leg.straightLineMeters
                 : CLLocation(latitude: leg.startPlace.latitude, longitude: leg.startPlace.longitude)
                     .distance(from: CLLocation(latitude: leg.endPlace.latitude, longitude: leg.endPlace.longitude))
+            let endpointAccuracy = (start: leg.startPlace.horizontalAccuracy, end: leg.endPlace.horizontalAccuracy)
             var steps = await motionClassifier.stepCount(start: leg.startDate, end: leg.endDate)
             if steps == nil, let id = leg.existingMoveID,
                let health = HealthStepEvidenceLookup.evidence(for: id)?.steps.known {
@@ -899,6 +919,12 @@ final class DefaultTimelineAssembler: TimelineAssembler {
                 // Post-classification step/distance rules can change a mode too.
                 // Read the current preference after the motion query awaits.
                 transportMode = automaticModes().allowedMode(proposedMode)
+            }
+            if transportMode == .walking, ImplausibleWalk.contradictsSparseWalk(
+                straightLine: straightLine, duration: duration, stepCount: steps,
+                endpointAccuracy: endpointAccuracy, interiorFixCount: leg.interiorFixCount
+            ) {
+                transportMode = .unknown
             }
             guard try repository.livePlace(id: startID) != nil,
                   try repository.livePlace(id: endID) != nil else { continue }
@@ -1226,9 +1252,13 @@ final class MovesLocationCaptureManager: NSObject, ObservableObject, LocationCap
     private static let departureRegionIdentifier = "Moves.capture.departure"
 
     private let manager = CLLocationManager()
+    /// iOS can retain monitoring across relaunches. Apply the first decision even
+    /// when it turns monitoring off, then update only when the desired state changes.
+    private var isMonitoringSignificantChanges: Bool?
     /// Only the active request owns this manager. Passive and continuous fixes never
     /// complete the request, and a late callback from a cancelled request has no owner.
     private var oneShotManager: CLLocationManager?
+    private var oneShotTimeoutTask: Task<Void, Never>?
     private let userDefaults: UserDefaults
     #if targetEnvironment(simulator)
     let isDemoMode = true
@@ -1241,8 +1271,7 @@ final class MovesLocationCaptureManager: NSObject, ObservableObject, LocationCap
     private var lifecycleObserverTokens: [NSObjectProtocol] = []
     /// Route tracking ran out while the app was not running; its final rebuild is owed.
     private var routeTrackingExpiredWhileAway = false
-    /// A departure circle iOS refused. Not registered again until the person settles elsewhere.
-    private var failedDepartureAnchor: CaptureAnchor?
+    private var departureRegionRegistration = DepartureRegionRegistration()
     /// This process removed the departure circle and has not registered one since.
     private var departureRegionKnownAbsent = false
     private let routeTrackingLiveActivity = RouteTrackingLiveActivityCoordinator()
@@ -1279,9 +1308,11 @@ final class MovesLocationCaptureManager: NSObject, ObservableObject, LocationCap
     private let motionActivityManager = CMMotionActivityManager()
     private var isReceivingMotionUpdates = false
     private var settleCheckTask: Task<Void, Never>?
+    private var balancedWalkingAccuracy = BalancedWalkingAccuracy()
     private var continuousSessionStartedAt: Date? {
         didSet {
             if followedTripStartedAt != continuousSessionStartedAt {
+                balancedWalkingAccuracy = BalancedWalkingAccuracy()
                 followedTripStartedAt = continuousSessionStartedAt
             }
         }
@@ -1296,6 +1327,7 @@ final class MovesLocationCaptureManager: NSObject, ObservableObject, LocationCap
     private var lastMileStartedAt: Date?
     private var lastMileExpiryTask: Task<Void, Never>?
     private var lastMileRecentLocations: [CLLocation] = []
+    private var lastMileNeedsRebuild = false
     private var temporaryRouteTrackingEnergyStateObserverTokens: [NSObjectProtocol] = []
 
     private enum TemporaryRouteTrackingStorageKey {
@@ -1469,8 +1501,9 @@ final class MovesLocationCaptureManager: NSObject, ObservableObject, LocationCap
         guard !shouldSkipLiveTracking else { return }
 
         storePendingContinuousFixes(reason: "capture stopped", rebuild: .none)
+        clearLastMile()
         manager.stopMonitoringVisits()
-        manager.stopMonitoringSignificantLocationChanges()
+        setSignificantChangeMonitoring(false)
         manager.stopUpdatingLocation()
         manager.allowsBackgroundLocationUpdates = false
         manager.showsBackgroundLocationIndicator = false
@@ -1479,10 +1512,12 @@ final class MovesLocationCaptureManager: NSObject, ObservableObject, LocationCap
         isStandardLocationRunning = false
         appliedConfiguration = nil
         distanceGate.reset()
+        balancedWalkingAccuracy = BalancedWalkingAccuracy()
         backgroundActivitySession?.invalidate()
         backgroundActivitySession = nil
         stopMotionUpdates()
         removeDepartureRegion()
+        departureRegionRegistration.reset()
         updateSettleChecks()
         Self.captureLog.notice("Capture stopped (authorization \(self.authorizationStatus.rawValue))")
     }
@@ -1494,8 +1529,9 @@ final class MovesLocationCaptureManager: NSObject, ObservableObject, LocationCap
         guard !shouldSkipLiveTracking else { return }
 
         Self.captureLog.notice("Background listening \(isEnabled ? "on" : "off", privacy: .public)")
-        if !isEnabled, !isTemporaryRouteTrackingActive, !isLastMileActive {
-            cancelOneShotLocation()
+        if !isEnabled {
+            clearLastMile()
+            if !isTemporaryRouteTrackingActive { cancelOneShotLocation() }
         }
         syncCaptureMachine()
         applyTrackingConfiguration()
@@ -1507,6 +1543,7 @@ final class MovesLocationCaptureManager: NSObject, ObservableObject, LocationCap
         let previous = captureDetailLevel
         captureDetailLevel = level
         level.save(to: userDefaults)
+        balancedWalkingAccuracy = BalancedWalkingAccuracy()
 
         guard !shouldSkipLiveTracking else { return }
 
@@ -1538,7 +1575,7 @@ final class MovesLocationCaptureManager: NSObject, ObservableObject, LocationCap
     func ingestPhotoFixes(_ locations: [CLLocation]) async {
         guard !locations.isEmpty else { return }
         pipeline.store(locations, source: .cameraPhoto)
-        pipeline.rebuild(.week)
+        pipeline.rebuild(assembler.captureRebuildScope(since: locations.map(\.timestamp).min(), at: .now))
         await pipeline.drain()
     }
 
@@ -1551,9 +1588,12 @@ final class MovesLocationCaptureManager: NSObject, ObservableObject, LocationCap
         // One current fix bridges a short silence, and the fixes already stored
         // are re-read so a missed visit does not stay a single multi-hour trip.
         requestOneShotLocation(source: .launchBackfill)
-        // The app came forward: write what is buffered and rebuild the week, after
-        // anything already queued.
-        storePendingContinuousFixes(reason: "foreground", rebuild: .now(.week))
+        let now = Date.now
+        let scope = assembler.captureRebuildScope(since: continuousSessionStartedAt, at: now)
+        if pendingContinuousFixes.isEmpty, oneShotRequestGate.deferRebuild(scope) {
+            return
+        }
+        storePendingContinuousFixes(reason: "foreground", rebuild: .now(scope), now: now)
         await pipeline.drain()
     }
 
@@ -1568,6 +1608,7 @@ final class MovesLocationCaptureManager: NSObject, ObservableObject, LocationCap
         }
 
         pendingTemporaryRouteTrackingDuration = nil
+        clearLastMile()
 
         temporaryRouteTrackingDuration = duration
         temporaryRouteTrackingStartedAt = .now
@@ -1674,6 +1715,7 @@ final class MovesLocationCaptureManager: NSObject, ObservableObject, LocationCap
         authorizationStatus = status
         isPreciseLocationOff = isAuthorizedForTracking && !hasFullAccuracy
         if previous != (status, isPreciseLocationOff), !shouldSkipLiveTracking {
+            isMonitoringSignificantChanges = nil
             Self.captureLog.notice(
                 "Authorization \(previous.0.rawValue) -> \(status.rawValue), precise \(!self.isPreciseLocationOff)"
             )
@@ -1731,6 +1773,16 @@ final class MovesLocationCaptureManager: NSObject, ObservableObject, LocationCap
         isMonitoring = true
     }
 
+    private func setSignificantChangeMonitoring(_ enabled: Bool) {
+        guard isMonitoringSignificantChanges != enabled else { return }
+        if enabled {
+            manager.startMonitoringSignificantLocationChanges()
+        } else {
+            manager.stopMonitoringSignificantLocationChanges()
+        }
+        isMonitoringSignificantChanges = enabled
+    }
+
     /// Balanced or detailed capture: follow trips and watch for departures.
     private var isFollowingTrips: Bool {
         !shouldSkipLiveTracking
@@ -1755,12 +1807,16 @@ final class MovesLocationCaptureManager: NSObject, ObservableObject, LocationCap
             return
         }
 
+        if let endsAt = lastMileEndsAt, endsAt <= .now || currentEnergyState.isConstrained {
+            clearLastMile()
+        }
         startLowPowerMonitoringIfNeeded()
         updateBackgroundLocationAllowance()
 
         if isTemporaryRouteTrackingActive {
             // Manual route tracking overrides every level, exactly as before.
-            manager.stopMonitoringSignificantLocationChanges()
+            balancedWalkingAccuracy = BalancedWalkingAccuracy()
+            setSignificantChangeMonitoring(false)
             applyLocationConfiguration(CapturePolicy.routeTracking)
             updateSettleChecks()
             return
@@ -1769,25 +1825,29 @@ final class MovesLocationCaptureManager: NSObject, ObservableObject, LocationCap
         if isFollowingTrips {
             // Significant changes and visits stay on in every phase: they relaunch the
             // app if iOS ends it, and visits still close stops.
-            manager.startMonitoringSignificantLocationChanges()
+            setSignificantChangeMonitoring(true)
             startMotionUpdatesIfNeeded()
             if lastMileEndsAt != nil {
                 clearLastMile()
             }
+            let departureRegionIsRegistered = ensureDepartureRegion()
+            let now = Date.now
+            let energy = currentEnergyState
             let configuration = CapturePolicy.configuration(
                 level: captureDetailLevel,
                 phase: captureMachine.phase,
-                motion: profileMotion(now: .now),
+                motion: profileMotion(now: now),
                 recentSpeed: fixFilter.lastAccepted?.speed,
-                energy: currentEnergyState,
-                isRouteTrackingActive: false
+                energy: energy,
+                isRouteTrackingActive: false,
+                canWakeForDeparture: departureRegionIsRegistered && UIApplication.shared.backgroundRefreshStatus == .available
             )
-            // Automatic capture never shows the location indicator or a Live Activity. The
-            // standard session runs from the stop through the trip without restarting, so
-            // it is never started anew in the background.
-            applyLocationConfiguration(configuration)
+            // Keep the coarse session until iOS can wake capture for the next trip.
+            applyLocationConfiguration(balancedWalkingAccuracy.apply(
+                to: configuration, level: captureDetailLevel, energy: energy,
+                tripStartedAt: continuousSessionStartedAt, now: now
+            ))
             updateSettleChecks()
-            ensureDepartureRegion()
             return
         }
 
@@ -1798,13 +1858,11 @@ final class MovesLocationCaptureManager: NSObject, ObservableObject, LocationCap
         if isLastMileActive {
             // Visits stay on so a real stop still closes. Continuous fixes are
             // only for this short walk, at pedestrian accuracy.
-            manager.stopMonitoringSignificantLocationChanges()
+            setSignificantChangeMonitoring(false)
             applyLocationConfiguration(CapturePolicy.lastMile)
         } else {
-            if isBackgroundLocationListeningEnabled {
-                manager.startMonitoringSignificantLocationChanges()
-            } else {
-                manager.stopMonitoringSignificantLocationChanges()
+            setSignificantChangeMonitoring(isBackgroundLocationListeningEnabled)
+            if !isBackgroundLocationListeningEnabled {
                 manager.stopMonitoringVisits()
                 isMonitoring = false
             }
@@ -1826,19 +1884,29 @@ final class MovesLocationCaptureManager: NSObject, ObservableObject, LocationCap
         if !configuration.usesStandardLocationUpdates, isStandardLocationRunning {
             manager.stopUpdatingLocation()
             isStandardLocationRunning = false
+            distanceGate.reset()
         }
         if updateBackgroundActivitySession(for: configuration), isStandardLocationRunning {
             // The session has to exist before the updates start, so start them again.
             manager.stopUpdatingLocation()
             isStandardLocationRunning = false
         }
-        manager.activityType = configuration.activityType
-        manager.desiredAccuracy = configuration.desiredAccuracy
-        // Following a trip and waiting for one ask for every fix, or iOS suspends the app
-        // in the background; `distanceGate` then applies the configuration's filter.
-        manager.distanceFilter = configuration.systemDistanceFilter
-        manager.pausesLocationUpdatesAutomatically = configuration.pausesLocationUpdatesAutomatically
-        manager.showsBackgroundLocationIndicator = showsIndicator
+        if configuration.activityType != appliedConfiguration?.activityType {
+            manager.activityType = configuration.activityType
+        }
+        if configuration.desiredAccuracy != appliedConfiguration?.desiredAccuracy {
+            manager.desiredAccuracy = configuration.desiredAccuracy
+        }
+        // Sessions that need to stay awake ask for every fix. The in-app gate applies their filter.
+        if configuration.systemDistanceFilter != appliedConfiguration?.systemDistanceFilter {
+            manager.distanceFilter = configuration.systemDistanceFilter
+        }
+        if configuration.pausesLocationUpdatesAutomatically != appliedConfiguration?.pausesLocationUpdatesAutomatically {
+            manager.pausesLocationUpdatesAutomatically = configuration.pausesLocationUpdatesAutomatically
+        }
+        if showsIndicator != appliedShowsIndicator {
+            manager.showsBackgroundLocationIndicator = showsIndicator
+        }
         if configuration.usesStandardLocationUpdates, !isStandardLocationRunning {
             cancelOneShotLocation()
             manager.startUpdatingLocation()
@@ -1879,17 +1947,20 @@ final class MovesLocationCaptureManager: NSObject, ObservableObject, LocationCap
                     "Motion alone ignored for \(Int(until.timeIntervalSince(now) / 60)) min (\(self.captureMachine.motionFalseAlarms) false alarms in a row)"
                 )
             }
+            let scope = assembler.captureRebuildScope(since: continuousSessionStartedAt, at: now)
             continuousSessionStartedAt = nil
             lastStoredSettledFixAt = now
-            failedDepartureAnchor = nil
-            storePendingContinuousFixes(reason: "settled", rebuild: .now(.week), now: now)
+            departureRegionRegistration.reset()
+            storePendingContinuousFixes(reason: "settled", rebuild: .now(scope), now: now)
             if anchor?.supportsDepartureRegion != true {
                 Self.captureLog.notice("Settled without a precise point; relying on motion, visits, and significant changes")
             }
         case .turnedOff:
             Self.captureLog.notice("Trip following off")
+            let tripStartedAt = continuousSessionStartedAt
             continuousSessionStartedAt = nil
-            storePendingContinuousFixes(reason: "following off", rebuild: .now(.week), now: now)
+            let rebuild = tripStartedAt.map { RebuildRequest.now(assembler.captureRebuildScope(since: $0, at: now)) }
+            storePendingContinuousFixes(reason: "following off", rebuild: rebuild ?? .none, now: now)
         }
         // Registers or removes the departure circle to match the new phase.
         applyTrackingConfiguration()
@@ -1971,7 +2042,10 @@ final class MovesLocationCaptureManager: NSObject, ObservableObject, LocationCap
             applyTrackingConfiguration()
         } else if captureMachine.phase == .settled {
             // A settled fix can sharpen the point the departure circle is drawn around.
-            ensureDepartureRegion()
+            if ensureDepartureRegion(), appliedConfiguration?.mode == .departureWatch,
+               UIApplication.shared.backgroundRefreshStatus == .available {
+                applyTrackingConfiguration()
+            }
         }
     }
 
@@ -1995,7 +2069,7 @@ final class MovesLocationCaptureManager: NSObject, ObservableObject, LocationCap
             scope = nil
         case .throttled:
             scope = !fixes.isEmpty && reconcileThrottle.shouldRun(at: now)
-                ? tripRebuildScope(movingSince: captureMachine.movingSince, now: now)
+                ? assembler.captureRebuildScope(since: captureMachine.movingSince, at: now)
                 : nil
         case .now(let requested):
             reconcileThrottle.recordRun(at: now)
@@ -2014,14 +2088,6 @@ final class MovesLocationCaptureManager: NSObject, ObservableObject, LocationCap
         if let scope {
             pipeline.rebuild(scope)
         }
-    }
-
-    private func tripRebuildScope(movingSince: Date?, now: Date) -> CaptureRebuildScope {
-        CapturePolicy.tripRebuildScope(
-            movingSince: movingSince,
-            lastFullRebuildAt: assembler.lastWeekRebuildReadAt,
-            now: now
-        )
     }
 
     private func updateSettleChecks() {
@@ -2057,6 +2123,9 @@ final class MovesLocationCaptureManager: NSObject, ObservableObject, LocationCap
             storePendingContinuousFixes(reason: "batch", rebuild: .throttled, now: now)
         }
         logTripHeartbeat(now: now)
+        if balancedWalkingAccuracy.needsRecovery(now: now) {
+            applyTrackingConfiguration()
+        }
         restartSilentLocationSessionIfNeeded(now: now)
         handle(captureMachine.tick(now: now), now: now)
     }
@@ -2220,11 +2289,12 @@ final class MovesLocationCaptureManager: NSObject, ObservableObject, LocationCap
 
     /// Registers, moves, or removes the one departure circle so it matches the phase,
     /// the settled point, and the permissions. Never more than one; never left behind.
-    private func ensureDepartureRegion() {
-        guard !shouldSkipLiveTracking else { return }
+    @discardableResult
+    private func ensureDepartureRegion() -> Bool {
+        guard !shouldSkipLiveTracking else { return false }
         // While route tracking runs, a circle from before stays: leaving it relaunches
         // the app if iOS ends it, and route tracking then resumes.
-        guard !isTemporaryRouteTrackingActive else { return }
+        guard !isTemporaryRouteTrackingActive else { return false }
 
         let monitoringAvailable = CLLocationManager.isMonitoringAvailable(for: CLCircularRegion.self)
         let wanted = CapturePolicy.departureRegion(
@@ -2235,12 +2305,13 @@ final class MovesLocationCaptureManager: NSObject, ObservableObject, LocationCap
             hasFullAccuracy: hasFullAccuracy,
             maximumMonitoringDistance: monitoringAvailable ? manager.maximumRegionMonitoringDistance : -1
         )
-        guard let wanted, wanted.anchor != failedDepartureAnchor else {
+        guard let wanted else {
             // Called on every batch while following a trip; skip the lookup once gone.
             if !departureRegionKnownAbsent {
                 removeDepartureRegion()
             }
-            return
+            departureRegionRegistration.reset()
+            return false
         }
 
         let existing = manager.monitoredRegions
@@ -2250,9 +2321,12 @@ final class MovesLocationCaptureManager: NSObject, ObservableObject, LocationCap
         if existing.count == 1, let region = existing.first,
            abs(region.radius - wanted.radius) < 1,
            CLLocation(latitude: region.center.latitude, longitude: region.center.longitude).distance(from: center) < 1 {
-            return
+            departureRegionRegistration.reset()
+            return true
         }
+        guard departureRegionRegistration.begin(at: .now) else { return false }
         registerDepartureRegion(around: wanted.anchor, radius: wanted.radius)
+        return false
     }
 
     /// Leaving this circle wakes or relaunches the app, even when it is suspended.
@@ -2292,8 +2366,10 @@ final class MovesLocationCaptureManager: NSObject, ObservableObject, LocationCap
         guard !isFollowingTrips else { return }
         guard isAuthorizedForTracking else { return }
         guard isBackgroundLocationListeningEnabled else { return }
+        guard !currentEnergyState.isConstrained else { return }
 
         let now = Date.now
+        if let endsAt = lastMileEndsAt, endsAt <= now { clearLastMile() }
         if lastMileStartedAt == nil {
             lastMileStartedAt = now
         }
@@ -2323,14 +2399,16 @@ final class MovesLocationCaptureManager: NSObject, ObservableObject, LocationCap
         let nanoseconds = UInt64((seconds * 1_000_000_000).rounded())
         lastMileExpiryTask = Task { [weak self] in
             try? await Task.sleep(nanoseconds: nanoseconds)
-            await MainActor.run {
-                guard let self, self.lastMileEndsAt == endsAt else { return }
-                self.expireLastMile()
-            }
+            guard !Task.isCancelled, let self, self.lastMileEndsAt == endsAt else { return }
+            self.expireLastMile()
         }
     }
 
     private func clearLastMile() {
+        if lastMileNeedsRebuild {
+            pipeline.rebuild(assembler.captureRebuildScope(since: lastMileStartedAt, at: .now))
+            lastMileNeedsRebuild = false
+        }
         lastMileEndsAt = nil
         lastMileStartedAt = nil
         lastMileRecentLocations.removeAll()
@@ -2375,33 +2453,44 @@ final class MovesLocationCaptureManager: NSObject, ObservableObject, LocationCap
         guard isAuthorizedForTracking,
               UIApplication.shared.applicationState == .active,
               isBackgroundLocationListeningEnabled || isTemporaryRouteTrackingActive || isLastMileActive,
+              oneShotManager == nil,
               !isStandardLocationRunning else { return }
         let now = Date.now
         guard oneShotRequestGate.begin(source: source, at: now) else { return }
-        // A previous request can still be waiting if Core Location never called back.
-        releaseOneShotManager()
         let manager = CLLocationManager()
         manager.activityType = self.manager.activityType
         manager.desiredAccuracy = self.manager.desiredAccuracy
         manager.delegate = self
         oneShotManager = manager
+        oneShotTimeoutTask = Task { [weak self, weak manager] in
+            try? await Task.sleep(for: .seconds(OneShotLocationRequestGate.requestWindow))
+            guard !Task.isCancelled, let self, let manager, manager === self.oneShotManager else { return }
+            Self.captureLog.notice("Foreground location request expired; released its manager")
+            self.cancelOneShotLocation()
+        }
         manager.requestLocation()
     }
 
     private func releaseOneShotManager() {
+        oneShotTimeoutTask?.cancel()
+        oneShotTimeoutTask = nil
         oneShotManager?.delegate = nil
         oneShotManager?.stopUpdatingLocation()
         oneShotManager = nil
     }
 
     private func cancelOneShotLocation() {
-        oneShotRequestGate.cancel()
+        let rebuild = oneShotRequestGate.cancel()
         releaseOneShotManager()
+        if let rebuild { pipeline.rebuild(rebuild) }
     }
 
     private func updateBackgroundLocationAllowance() {
-        manager.allowsBackgroundLocationUpdates = authorizationStatus == .authorizedAlways
+        let allowsUpdates = authorizationStatus == .authorizedAlways
             && (isBackgroundLocationListeningEnabled || isTemporaryRouteTrackingActive || isLastMileActive)
+        if manager.allowsBackgroundLocationUpdates != allowsUpdates {
+            manager.allowsBackgroundLocationUpdates = allowsUpdates
+        }
     }
 
     private func restoreBackgroundLocationListeningState() {
@@ -2549,7 +2638,10 @@ final class MovesLocationCaptureManager: NSObject, ObservableObject, LocationCap
 
     private func expireTemporaryRouteTrackingIfStillCurrent(expectedEndDate: Date) {
         guard temporaryRouteTrackingEndsAt == expectedEndDate else { return }
-        guard expectedEndDate <= .now else { return }
+        guard expectedEndDate <= .now else {
+            scheduleTemporaryRouteTrackingExpiryTask()
+            return
+        }
         expireTemporaryRouteTracking()
     }
 
@@ -2662,6 +2754,7 @@ final class MovesLocationCaptureManager: NSObject, ObservableObject, LocationCap
         Self.captureLog.notice("System clock changed; capture timers restart")
         captureMachine.clockDidChange(now: now)
         fixFilter.restartClock(at: now)
+        balancedWalkingAccuracy = BalancedWalkingAccuracy()
         reconcileThrottle = ReconcileThrottle()
         if !pendingContinuousFixes.isEmpty {
             pendingContinuousSince = now
@@ -2669,10 +2762,20 @@ final class MovesLocationCaptureManager: NSObject, ObservableObject, LocationCap
         if continuousSessionStartedAt != nil {
             continuousSessionStartedAt = now
         }
+        refreshTemporaryRouteTrackingStateIfNeeded()
+        if appliedConfiguration?.desiredAccuracy == kCLLocationAccuracyHundredMeters,
+           appliedConfiguration?.mode == .continuous {
+            applyTrackingConfiguration()
+        }
+        scheduleTemporaryRouteTrackingExpiryTask()
+        scheduleLastMileExpiry()
     }
 
     /// Balanced capture thins out in Low Power Mode or on a low battery.
     private func energyStateDidChange() {
+        if lastMileEndsAt != nil, currentEnergyState.isConstrained {
+            expireLastMile()
+        }
         guard isFollowingTrips, !isTemporaryRouteTrackingActive, isAuthorizedForTracking else { return }
         applyTrackingConfiguration()
     }
@@ -2806,7 +2909,7 @@ extension MovesLocationCaptureManager: @preconcurrency CLLocationManagerDelegate
             }
             // A visit wakes the app, so it is also a moment to notice a session gone quiet.
             restartSilentLocationSessionIfNeeded(now: .now)
-            // The visit rebuilds the week; the pipeline writes buffered fixes before it.
+            // The visit reconciles the timeline after the pipeline writes buffered fixes.
             storePendingContinuousFixes(reason: "visit", rebuild: .none)
             reconcileThrottle.recordRun(at: .now)
             pipeline.store([visitLocation], source: .visit)
@@ -2814,7 +2917,7 @@ extension MovesLocationCaptureManager: @preconcurrency CLLocationManagerDelegate
             return
         }
 
-        // Storing the visit rebuilds the week, with its fix already written.
+        // Reconcile after the visit fix has been written.
         pipeline.store([visitLocation], source: .visit)
         pipeline.visit(visit)
         pipeline.run("last-mile check after a visit") { [weak self] in
@@ -2829,13 +2932,25 @@ extension MovesLocationCaptureManager: @preconcurrency CLLocationManagerDelegate
 
     func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
         let pendingOneShotLocationSource: LocationSampleSource?
+        let foregroundRebuild: CaptureRebuildScope?
+        var locations = locations
         if manager === oneShotManager {
-            pendingOneShotLocationSource = oneShotRequestGate.takeSource(at: .now)
+            let now = Date.now
+            let completion = oneShotRequestGate.complete(at: now)
             releaseOneShotManager()
-            guard pendingOneShotLocationSource != nil else { return }
+            pendingOneShotLocationSource = completion.source
+            foregroundRebuild = completion.rebuild
+            // A cached launch fix would split a stay at a location the person has left.
+            locations = locations.filter { CaptureStateMachine.isCurrent($0, now: now) }
+            guard pendingOneShotLocationSource != nil, !locations.isEmpty else {
+                if let foregroundRebuild { pipeline.rebuild(foregroundRebuild) }
+                Self.captureLog.info("Ignored a stale or empty foreground location result")
+                return
+            }
         } else {
             guard manager === self.manager else { return }
             pendingOneShotLocationSource = nil
+            foregroundRebuild = nil
         }
         guard !locations.isEmpty else { return }
 
@@ -2844,6 +2959,7 @@ extension MovesLocationCaptureManager: @preconcurrency CLLocationManagerDelegate
             lastDeliveredFixAt = .now
         }
         refreshTemporaryRouteTrackingStateIfNeeded()
+        if let endsAt = lastMileEndsAt, endsAt <= .now { expireLastMile() }
 
         guard pendingOneShotLocationSource != nil
             || isTemporaryRouteTrackingActive
@@ -2852,25 +2968,27 @@ extension MovesLocationCaptureManager: @preconcurrency CLLocationManagerDelegate
         else { return }
 
         if pendingOneShotLocationSource == nil, !isTemporaryRouteTrackingActive, isFollowingTrips {
+            let now = Date.now
             var followed = locations
+            if captureDetailLevel == .balanced, appliedConfiguration?.profile == .onFoot {
+                if balancedWalkingAccuracy.isUsingReducedAccuracy {
+                    // Avoid feeding rough fixes from the lower-power request into the
+                    // route or stop detector while waiting for accurate fixes to resume.
+                    followed = locations.filter(BalancedWalkingAccuracy.isUsable)
+                }
+                balancedWalkingAccuracy.observe(locations, now: now)
+                if balancedWalkingAccuracy.needsRecovery(now: now) {
+                    applyTrackingConfiguration()
+                }
+            }
+            guard !followed.isEmpty else { return }
             if let configuration = appliedConfiguration, configuration.asksForEveryFix, isStandardLocationRunning {
-                followed = distanceGate.pass(locations, minimumDistance: configuration.distanceFilter)
+                followed = distanceGate.pass(followed, minimumDistance: configuration.distanceFilter)
                 guard !followed.isEmpty else { return }
             }
-            lastCaptureAt = .now
+            lastCaptureAt = now
             handleFollowedFixes(followed)
             return
-        }
-
-        // A fix requested at launch can come back cached, minutes old and still at the last
-        // place. Stored as new, it reads as more time spent there and splits a stay in two.
-        var locations = locations
-        if pendingOneShotLocationSource != nil {
-            locations = locations.filter { CaptureStateMachine.isCurrent($0, now: .now) }
-            guard !locations.isEmpty else {
-                Self.captureLog.info("Ignored a cached launch fix")
-                return
-            }
         }
 
         let idleFor = lastCaptureAt.map { Date.now.timeIntervalSince($0) }
@@ -2892,23 +3010,29 @@ extension MovesLocationCaptureManager: @preconcurrency CLLocationManagerDelegate
             }
         }
 
-        // Route tracking delivers a fix every few metres. Rebuilding a week of stops
-        // for each one is wasted work; rebuild the tracked stretch every few minutes,
-        // and the week when tracking ends.
+        // Persist every fix. The dense sessions only need to reconcile periodically and
+        // after the last fix, when the session ends.
+        let now = Date.now
         let rebuild: CaptureRebuildScope?
-        if source == .routeTracking {
-            rebuild = reconcileThrottle.shouldRun(at: .now)
-                ? tripRebuildScope(movingSince: temporaryRouteTrackingStartedAt, now: .now)
+        switch source {
+        case .routeTracking, .lastMile:
+            let startedAt = source == .routeTracking ? temporaryRouteTrackingStartedAt : lastMileStartedAt
+            rebuild = reconcileThrottle.shouldRun(at: now)
+                ? assembler.captureRebuildScope(since: startedAt, at: now)
                 : nil
+        default:
+            rebuild = assembler.captureRebuildScope(since: locations.map(\.timestamp).min(), at: now)
+        }
+        if source == .routeTracking {
             // The Live Activity is not a store write; it updates as before.
             Task {
                 await routeTrackingLiveActivity.record(locations, endsAt: temporaryRouteTrackingEndsAt)
             }
-        } else {
-            rebuild = .week
         }
         pipeline.store(locations, source: source)
-        if let rebuild {
+        if let foregroundRebuild {
+            pipeline.rebuild(rebuild?.merged(with: foregroundRebuild) ?? foregroundRebuild)
+        } else if let rebuild {
             pipeline.rebuild(rebuild)
         }
 
@@ -2924,6 +3048,7 @@ extension MovesLocationCaptureManager: @preconcurrency CLLocationManagerDelegate
         }
 
         if source == .lastMile {
+            lastMileNeedsRebuild = rebuild == nil
             stopLastMileIfSettled(locations)
         }
     }
@@ -2940,16 +3065,27 @@ extension MovesLocationCaptureManager: @preconcurrency CLLocationManagerDelegate
     }
 
     func locationManager(_ manager: CLLocationManager, monitoringDidFailFor region: CLRegion?, withError error: Error) {
-        guard region?.identifier == Self.departureRegionIdentifier else { return }
+        guard manager === self.manager, region?.identifier == Self.departureRegionIdentifier else { return }
         Self.captureLog.error("Departure circle failed: \((error as NSError).code); relying on motion, visits, and significant changes")
-        // Not retried at this point: the same request would fail the same way. A new
-        // settled point gets a new attempt.
-        failedDepartureAnchor = captureMachine.departureAnchor
+        // Retry on a later fix or foreground entry, without a timer that wakes capture.
+        departureRegionRegistration.failed(at: .now)
         removeDepartureRegion()
+        applyTrackingConfiguration()
+    }
+
+    func locationManager(_ manager: CLLocationManager, didStartMonitoringFor region: CLRegion) {
+        guard manager === self.manager, region.identifier == Self.departureRegionIdentifier,
+              isFollowingTrips, captureMachine.phase == .settled
+        else { return }
+        applyTrackingConfiguration()
     }
 
     func locationManagerDidPauseLocationUpdates(_ manager: CLLocationManager) {
+        guard manager === self.manager else { return }
         Self.captureLog.notice("Location updates paused by iOS")
+        if lastMileEndsAt != nil {
+            expireLastMile()
+        }
         storePendingContinuousFixes(reason: "updates paused", rebuild: .none)
     }
 

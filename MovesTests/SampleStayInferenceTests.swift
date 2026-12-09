@@ -234,6 +234,23 @@ final class SampleStayInferenceTests: XCTestCase {
         )
     }
 
+    func testSparseTripWithWalkingAtItsEndsDoesNotExplainTheWholeDisplacement() {
+        func contradictsWalking(
+            steps: Int? = 693, startAccuracy: CLLocationAccuracy = 15, interiorFixes: Int = 0
+        ) -> Bool {
+            ImplausibleWalk.contradictsSparseWalk(
+                straightLine: 2_189, duration: 22.5 * 60, stepCount: steps,
+                endpointAccuracy: (startAccuracy, 8), interiorFixCount: interiorFixes
+            )
+        }
+
+        XCTAssertTrue(contradictsWalking(), "693 steps cannot explain the whole two-kilometer trip")
+        XCTAssertFalse(contradictsWalking(steps: 2_100), "Plenty of steps support a walk")
+        XCTAssertFalse(contradictsWalking(steps: nil), "Missing step data is not evidence against a walk")
+        XCTAssertFalse(contradictsWalking(startAccuracy: 1_000), "A cell-tower fix cannot establish distance")
+        XCTAssertFalse(contradictsWalking(interiorFixes: 10), "Leave trips with a sampled route to the existing rules")
+    }
+
     /// Shapes from the owner's 2026 "runs", most imported with no step data.
     func testPaceNobodyKeepsOnFootIsNotARun() {
         func paced(_ mode: TransportMode, km: Double, minutes: Double, steps: Int? = nil,

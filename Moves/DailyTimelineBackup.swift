@@ -78,9 +78,10 @@ enum DailyTimelineBackup {
         userDefaults: UserDefaults = .standard,
         now: Date = .now
     ) async throws -> URL {
-        try await Task.detached(priority: .userInitiated) {
+        let work = Task.detached(priority: .userInitiated) {
             try writeYesterday(in: modelContainer, userDefaults: userDefaults, now: now)
-        }.value
+        }
+        return try await withTaskCancellationHandler(operation: { try await work.value }, onCancel: { work.cancel() })
     }
 
     private static func writeYesterday(
@@ -88,6 +89,7 @@ enum DailyTimelineBackup {
         userDefaults: UserDefaults,
         now: Date
     ) throws -> URL {
+        try Task.checkCancellation()
         let calendar = Calendar.current
         let yesterday = calendar.date(byAdding: .day, value: -1, to: now) ?? now
         let dayKey = DayTimeline.makeDayKey(for: yesterday)
@@ -96,6 +98,7 @@ enum DailyTimelineBackup {
             for: yesterday,
             userDefaults: userDefaults
         )
+        try Task.checkCancellation()
         log.info("Destination directory: \(destinationDirectory.path, privacy: .public)")
         let context = ModelContext(modelContainer)
         // The exporter walks the day's trips, stops, and fixes. Load them all now, so a
@@ -126,6 +129,7 @@ enum DailyTimelineBackup {
         }
 
         let destination = destinationDirectory.appendingPathComponent(payload.filename)
+        try Task.checkCancellation()
         try writeCoordinated(payload.data, to: destination)
         guard FileManager.default.fileExists(atPath: destination.path) else {
             log.error("Write reported success but no file at \(destination.path, privacy: .public)")
@@ -201,8 +205,10 @@ enum DailyTimelineBackup {
     /// Returns the error that prevented scheduling, or `nil` on success.
     @discardableResult
     static func scheduleNextRun() -> Error? {
-        BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: taskIdentifier)
-        guard isEnabled() else { return nil }
+        guard isEnabled() else {
+            BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: taskIdentifier)
+            return nil
+        }
 
         let request = BGProcessingTaskRequest(identifier: taskIdentifier)
         request.requiresNetworkConnectivity = false
@@ -216,6 +222,14 @@ enum DailyTimelineBackup {
                 (error as NSError).localizedDescription
             )
         }
+    }
+
+    /// Opening Moves or Settings should not postpone a backup iOS has yet to run.
+    static func ensureScheduled() {
+        BackgroundProcessingSchedule(
+            identifier: taskIdentifier,
+            earliestBeginDate: nextRunDate()
+        ).ensureScheduled(when: { isEnabled() })
     }
 
     static func registerBackgroundTask() {

@@ -300,6 +300,25 @@ enum ImplausibleWalk {
     static let footMinimumDuration: TimeInterval = 5 * 60
     static let footMinimumDistance: CLLocationDistance = 300
 
+    /// With almost no route between two reasonably precise stops, walking steps at
+    /// both ends of a ride can yield an ordinary-looking average walking speed.
+    static func contradictsSparseWalk(
+        straightLine: CLLocationDistance,
+        duration: TimeInterval,
+        stepCount: Int?,
+        endpointAccuracy: (start: CLLocationAccuracy, end: CLLocationAccuracy),
+        interiorFixCount: Int
+    ) -> Bool {
+        guard let stepCount, stepCount >= 0, duration >= footMinimumDuration,
+              straightLine >= ridingMinimumDistance, interiorFixCount <= OnFootDistanceEstimate.maximumInteriorFixes,
+              (0...100).contains(endpointAccuracy.start), (0...100).contains(endpointAccuracy.end),
+              Double(stepCount) / (duration / 60) < ImplausibleFootPace.onFootStepsPerMinute
+        else { return false }
+        // Allow a generous two meters per step plus room for missed steps and uncertain endpoints.
+        let minimumDisplacement = straightLine - 2 * (endpointAccuracy.start + endpointAccuracy.end)
+        return minimumDisplacement > 2 * Double(stepCount) + 250
+    }
+
     /// - Parameter distance: The trip's measured distance when known (its path); the pace
     ///   rule reads it. Defaults to the straight line.
     static func refinedMode(

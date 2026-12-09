@@ -348,10 +348,10 @@ final class PhotoLibraryController: ObservableObject {
     private var changeRelay: PhotoLibraryChangeRelay?
     private var historyTask: Task<Void, Never>?
     private var recentPassTask: Task<Void, Never>?
-    /// What asked for a look while one was running; it runs once that one ends.
+    private var deferredRecentPassTask: Task<Void, Never>?
+    /// What asked for a look while another pass was running or the gate was cooling down.
     private var queuedRecentPassTrigger: PhotoRecentPassGate.Trigger?
     private var recentPassGate = PhotoRecentPassGate()
-    private var lastRecentPassAt: Date?
     private var grants: Set<WorkGrant> = []
     /// Where the job's photos came from; `nil` inside when it could not be worked out.
     private var ledger: (job: UUID, value: PhotoOriginLedger?)?
@@ -366,9 +366,6 @@ final class PhotoLibraryController: ObservableObject {
 
     /// Counts only. Where a photo was taken never reaches the log.
     private static let log = Logger(subsystem: MovesAppIdentity.bundleIdentifier, category: "Photos")
-
-    /// Location fixes arrive in bursts; one look at the library covers a burst.
-    private static let minimumBackgroundPassInterval: TimeInterval = 3 * 60
 
     init(
         modelContainer: ModelContainer,
@@ -409,7 +406,7 @@ final class PhotoLibraryController: ObservableObject {
             queue: .main
         ) { [weak self] _ in
             Task { @MainActor in
-                await self?.processRecentPhotosAfterNewFixes()
+                await self?.processRecentPhotos(trigger: .newFixes)
                 if UIApplication.shared.applicationState == .background {
                     self?.workBriefly()
                 }
@@ -847,22 +844,40 @@ final class PhotoLibraryController: ObservableObject {
     /// Looks at photos taken since the last look: camera photos become timeline fixes,
     /// and geotagged photos are attached to the visits they were taken at.
     func processRecentPhotos(trigger: PhotoRecentPassGate.Trigger = .library) async {
+        queuedRecentPassTrigger = Self.stronger(queuedRecentPassTrigger, trigger)
         if let recentPassTask {
-            queuedRecentPassTrigger = Self.stronger(queuedRecentPassTrigger, trigger)
             await recentPassTask.value
             return
         }
+        await runQueuedRecentPass()
+    }
+
+    private func runQueuedRecentPass() async {
+        guard let trigger = queuedRecentPassTrigger else { return }
+        let now = Date.now
+        let delay = recentPassGate.delayBeforeAttempt(trigger: trigger, now: now)
+        if delay > 0 {
+            // A PhotoKit change while stopped may be the last event for hours.
+            // Keep one pending pass without making scene activation wait for it.
+            guard deferredRecentPassTask == nil else { return }
+            deferredRecentPassTask = Task { [weak self] in
+                try? await Task.sleep(for: .seconds(delay))
+                guard !Task.isCancelled, let self else { return }
+                self.deferredRecentPassTask = nil
+                await self.runQueuedRecentPass()
+            }
+            return
+        }
+        deferredRecentPassTask?.cancel()
+        deferredRecentPassTask = nil
+        queuedRecentPassTrigger = nil
+        // Even a change-token check counts as an attempt. Every trigger shares the gate.
+        recentPassGate.recordAttempt(at: now)
         let task = Task { await performRecentPass(trigger: trigger) }
         recentPassTask = task
-        isCheckingRecentPhotos = true
         await task.value
         recentPassTask = nil
-        isCheckingRecentPhotos = false
-        refreshFixStatus()
-        if let queued = queuedRecentPassTrigger {
-            queuedRecentPassTrigger = nil
-            await processRecentPhotos(trigger: queued)
-        }
+        await runQueuedRecentPass()
     }
 
     /// Of two waiting triggers, the one that lets a look through in more cases.
@@ -874,16 +889,6 @@ final class PhotoLibraryController: ObservableObject {
         if a == .access || b == .access { return .access }
         if a == .newFixes || b == .newFixes { return .newFixes }
         return .library
-    }
-
-    private func processRecentPhotosAfterNewFixes() async {
-        if let lastRecentPassAt, Date.now.timeIntervalSince(lastRecentPassAt) < Self.minimumBackgroundPassInterval {
-            return
-        }
-        // Counts even when the gate finds nothing new, so a trip asks PhotoKit at most
-        // every few minutes.
-        lastRecentPassAt = .now
-        await processRecentPhotos(trigger: .newFixes)
     }
 
     /// PhotoKit's persistent change token, archived so two can be compared; nil when
@@ -902,8 +907,12 @@ final class PhotoLibraryController: ObservableObject {
         let token = Self.libraryChangeToken()
         guard recentPassGate.shouldLook(trigger: trigger, token: token) else { return }
 
+        isCheckingRecentPhotos = true
+        defer {
+            isCheckingRecentPhotos = false
+            refreshFixStatus()
+        }
         let now = Date.now
-        lastRecentPassAt = now
         // A photo can reach this phone days after it was taken, from another device.
         let lastPass = defaults.object(forKey: PhotoLibrarySettings.lastAttachPassAtKey) as? Date
         let earliest = now.addingTimeInterval(-30 * 24 * 60 * 60)

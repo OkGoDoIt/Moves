@@ -93,8 +93,10 @@ final class TimelineAssemblerTests: XCTestCase {
             timestamp: timestamp
         )
 
-        _ = try repository.appendSamples(from: [location], source: .launchBackfill)
-        _ = try repository.appendSamples(from: [location], source: .significantChange)
+        XCTAssertTrue(try repository.appendCaptureSamples(from: [location], source: .launchBackfill))
+        XCTAssertTrue(try repository.appendCaptureSamples(from: [location], source: .significantChange))
+        XCTAssertFalse(try repository.appendCaptureSamples(from: [location], source: .launchBackfill))
+        XCTAssertFalse(try repository.appendCaptureSamples(from: [location], source: .significantChange))
 
         let samples = try repository.samples(
             from: timestamp.addingTimeInterval(-30),
@@ -673,16 +675,40 @@ final class TimelineAssemblerTests: XCTestCase {
         var gate = OneShotLocationRequestGate()
         XCTAssertTrue(gate.begin(source: .authorizationGrant, at: start))
         XCTAssertFalse(gate.begin(source: .launchBackfill, at: start.addingTimeInterval(1)))
-        XCTAssertEqual(gate.takeSource(at: start.addingTimeInterval(5)), .authorizationGrant)
-        XCTAssertNil(gate.takeSource(at: start.addingTimeInterval(6)))
+        XCTAssertEqual(gate.complete(at: start.addingTimeInterval(5)).source, .authorizationGrant)
+        XCTAssertNil(gate.complete(at: start.addingTimeInterval(6)).source)
         XCTAssertFalse(gate.begin(source: .launchBackfill, at: start.addingTimeInterval(30)))
         XCTAssertTrue(gate.begin(source: .launchBackfill, at: start.addingTimeInterval(45)))
-        XCTAssertNil(gate.takeSource(at: start.addingTimeInterval(66)), "Late unrelated fixes keep their real source")
+        XCTAssertNil(gate.complete(at: start.addingTimeInterval(66)).source, "Late unrelated fixes keep their real source")
         XCTAssertTrue(gate.begin(source: .launchBackfill, at: start.addingTimeInterval(90)))
-        gate.cancel()
-        XCTAssertNil(gate.takeSource(at: start.addingTimeInterval(91)))
+        XCTAssertNil(gate.cancel())
+        XCTAssertNil(gate.complete(at: start.addingTimeInterval(91)).source)
         XCTAssertFalse(gate.begin(source: .launchBackfill, at: start.addingTimeInterval(92)))
         XCTAssertTrue(gate.begin(source: .launchBackfill, at: start.addingTimeInterval(135)))
+    }
+
+    func testForegroundRepairWaitsForTheFixOrRunsWhenItsRequestEnds() {
+        let start = Date(timeIntervalSince1970: 1_710_000_000)
+        var gate = OneShotLocationRequestGate()
+        XCTAssertFalse(gate.deferRebuild(.week))
+        XCTAssertTrue(gate.begin(source: .launchBackfill, at: start))
+        XCTAssertTrue(gate.deferRebuild(.recentTrip(since: start)))
+        XCTAssertTrue(gate.deferRebuild(.week))
+        let success = gate.complete(at: start.addingTimeInterval(8))
+        XCTAssertEqual(success.source, .launchBackfill)
+        XCTAssertEqual(success.rebuild, .week)
+        XCTAssertNil(gate.cancel())
+
+        XCTAssertTrue(gate.begin(source: .launchBackfill, at: start.addingTimeInterval(45)))
+        XCTAssertTrue(gate.deferRebuild(.week))
+        let timeout = gate.complete(at: start.addingTimeInterval(65))
+        XCTAssertNil(timeout.source)
+        XCTAssertEqual(timeout.rebuild, .week)
+
+        XCTAssertTrue(gate.begin(source: .launchBackfill, at: start.addingTimeInterval(90)))
+        XCTAssertTrue(gate.deferRebuild(.week))
+        XCTAssertEqual(gate.cancel(), .week)
+        XCTAssertFalse(gate.begin(source: .launchBackfill, at: start.addingTimeInterval(91)))
     }
 
     func testWatchBacklogIsSerializedAcrossFlushesFailuresAndRelaunch() {

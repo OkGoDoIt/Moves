@@ -175,7 +175,7 @@ struct MovesSettingsView: View {
         }
         .environment(\.closeSettings, dismiss)
         .onAppear {
-            DailyTimelineBackup.scheduleNextRun()
+            DailyTimelineBackup.ensureScheduled()
         }
     }
 

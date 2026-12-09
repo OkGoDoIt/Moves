@@ -308,13 +308,14 @@ enum PlaceGeocodeBackfill {
         }
     }
 
-    static func scheduleNextRun(now: Date = .now) {
-        BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: taskIdentifier)
-        let request = BGProcessingTaskRequest(identifier: taskIdentifier)
-        request.requiresNetworkConnectivity = true
-        request.requiresExternalPower = false
-        request.earliestBeginDate = Calendar.current.date(byAdding: .hour, value: 6, to: now)
-        try? BGTaskScheduler.shared.submit(request)
+    @discardableResult
+    static func scheduleNextRun(now: Date = .now) -> Task<Void, Never> {
+        BackgroundProcessingSchedule(
+            identifier: taskIdentifier,
+            earliestBeginDate: now.addingTimeInterval(6 * 60 * 60),
+            requiresExternalPower: true,
+            requiresNetworkConnectivity: true
+        ).ensureScheduled()
     }
 
     /// Starts a single in-process trickle; overlapping callers share the same run.
@@ -325,7 +326,9 @@ enum PlaceGeocodeBackfill {
     ) async {
         // A tab that first appears while the app is off screen must not start what
         // leaving the screen stops.
-        guard await MainActor.run(body: { UIApplication.shared.applicationState != .background }) else { return }
+        guard !ProcessInfo.processInfo.isLowPowerModeEnabled,
+              await MainActor.run(body: { UIApplication.shared.applicationState == .active })
+        else { return }
         await lock.run {
             _ = await fillMissingNames(in: container, geocoder: geocoder, searcher: searcher)
             guard !Task.isCancelled else { return }
@@ -350,6 +353,7 @@ enum PlaceGeocodeBackfill {
         limit: Int = Int.max,
         busyWait: Duration = PlaceGeocodeBackfill.busyWait
     ) async -> Int {
+        guard !ProcessInfo.processInfo.isLowPowerModeEnabled else { return 0 }
         let context = ModelContext(container)
         context.autosaveEnabled = false
         var cache = cache ?? PlaceGeocodeCellCache.load()
@@ -365,7 +369,7 @@ enum PlaceGeocodeBackfill {
             // cached as empty and is not asked again, so the trickle cannot spin.
             var requested = 0
             for next in try pendingNameWork(in: context) {
-                guard completed < limit, !Task.isCancelled else { break }
+                guard completed < limit, !Task.isCancelled, !ProcessInfo.processInfo.isLowPowerModeEnabled else { break }
                 var region: PlaceGeocodeRegion
                 if let cached = cache.regions[next.cellKey] {
                     guard cached.hasAnyValue else { continue }
@@ -381,6 +385,7 @@ enum PlaceGeocodeBackfill {
                         continue
                     }
                     if let searcher {
+                        guard !ProcessInfo.processInfo.isLowPowerModeEnabled else { break }
                         resolved = await preferringNearbyPOI(resolved, at: next.coordinate, searcher: searcher)
                     }
                     cache.store(resolved, for: next.cellKey)
@@ -418,6 +423,7 @@ enum PlaceGeocodeBackfill {
         limit: Int = Int.max,
         busyWait: Duration = PlaceGeocodeBackfill.busyWait
     ) async -> Int {
+        guard !ProcessInfo.processInfo.isLowPowerModeEnabled else { return 0 }
         let context = ModelContext(container)
         context.autosaveEnabled = false
         var cache = cache ?? PlaceGeocodeCellCache.load()
@@ -429,7 +435,7 @@ enum PlaceGeocodeBackfill {
             // picked again forever.
             var requested = 0
             for next in try pendingWork(in: context) {
-                guard completed < limit, !Task.isCancelled else { break }
+                guard completed < limit, !Task.isCancelled, !ProcessInfo.processInfo.isLowPowerModeEnabled else { break }
                 let region: PlaceGeocodeRegion
                 if let cached = cache.regions[next.cellKey] {
                     region = cached
@@ -511,6 +517,8 @@ enum PlaceGeocodeBackfill {
     ) async throws -> PlaceGeocodeRegion? {
         var waits = 0
         while true {
+            try Task.checkCancellation()
+            guard !ProcessInfo.processInfo.isLowPowerModeEnabled else { throw CancellationError() }
             do {
                 return try await geocoder.reverseGeocode(coordinate)
             } catch {
@@ -792,8 +800,8 @@ enum PlaceGeocodeBackfill {
     }
 
     private static func handle(_ task: BGProcessingTask) {
-        scheduleNextRun()
         let work = Task {
+            await scheduleNextRun().value
             do {
                 let container = try await MainActor.run { try MovesApp.sharedContainer() }
                 await TimelineSchemaUpgrader.waitUntilFinished()

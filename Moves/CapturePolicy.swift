@@ -178,10 +178,9 @@ struct CaptureConfiguration: Equatable, Sendable {
     /// filter on its standard session is suspended in the background, and then only runs
     /// for a few seconds at each significant change. Apple's stated way to keep running
     /// without the location indicator is Always authorization, no distance filter, and an
-    /// accuracy of a hundred meters or better. The two sessions that must keep the app
-    /// running are the one that follows a trip and the one that waits for the next. Route
-    /// tracking shows the indicator instead. The last-mile burst turns significant changes
-    /// off while it runs, so the rule does not reach it.
+    /// accuracy of a hundred meters or better. This applies while following a trip or
+    /// running the coarse fallback for departure detection. Route tracking shows the
+    /// indicator instead. The last-mile burst turns significant changes off while it runs.
     var asksForEveryFix: Bool { mode == .continuous || mode == .departureWatch }
 
     /// The distance filter Core Location is given.
@@ -235,7 +234,7 @@ struct CaptureDistanceGate {
 enum CaptureRebuildScope: Equatable, Sendable, CustomStringConvertible {
     /// The current trip, from shortly before `since`. Cheap enough to run during a trip.
     case recentTrip(since: Date)
-    /// The last seven days. Launch, foreground, settling, visits, and the end of tracking.
+    /// The last seven days. Used when capture needs to revisit older history or has no recent full pass.
     case week
 
     /// One rebuild that covers both requests.
@@ -332,7 +331,7 @@ enum CapturePolicy {
         static let stationarySpeed: CLLocationSpeed = 0.5
 
         /// Balanced driving on a straight road keeps one fix this often...
-        static let straightSegmentInterval: TimeInterval = 15
+        static let straightSegmentInterval: TimeInterval = 18
         /// ...and every fix whose heading turned at least this far from the last one kept.
         static let straightHeadingTolerance: CLLocationDirection = 12
 
@@ -397,12 +396,11 @@ enum CapturePolicy {
             case .onFoot:
                 return ContinuousSettings(accuracy: kCLLocationAccuracyNearestTenMeters, distanceFilter: 10, activityType: .fitness, minimumInterval: 4)
             case .cycling:
-                return ContinuousSettings(accuracy: kCLLocationAccuracyBest, distanceFilter: 15, activityType: .fitness, minimumInterval: 5)
+                return ContinuousSettings(accuracy: kCLLocationAccuracyNearestTenMeters, distanceFilter: 15, activityType: .fitness, minimumInterval: 5)
             case .vehicle:
-                // A fix every 5 s is 720 an hour. Straight stretches need far fewer:
-                // keep the turns, and one fix every 15 s in between.
+                // Keep the usual cadence at turns and spread fixes on straight stretches.
                 return ContinuousSettings(
-                    accuracy: kCLLocationAccuracyBest,
+                    accuracy: kCLLocationAccuracyNearestTenMeters,
                     distanceFilter: 30,
                     activityType: .automotiveNavigation,
                     minimumInterval: 5,
@@ -483,7 +481,8 @@ enum CapturePolicy {
         motion: CaptureMotionState,
         recentSpeed: CLLocationSpeed?,
         energy: CaptureEnergyState,
-        isRouteTrackingActive: Bool
+        isRouteTrackingActive: Bool,
+        canWakeForDeparture: Bool = false
     ) -> CaptureConfiguration {
         if isRouteTrackingActive { return routeTracking }
         guard level.followsTrips else { return lowPower }
@@ -494,9 +493,8 @@ enum CapturePolicy {
         case .off:
             return lowPower
         case .settled:
-            // A constrained balanced level drops the keep-alive session and relies on the
-            // departure circle, significant changes, and visits to notice a trip.
-            return isConstrained ? lowPower : departureWatch
+            if canWakeForDeparture || isConstrained { return lowPower }
+            return departureWatch
         case .moving:
             let profile = profile(motion: motion, recentSpeed: recentSpeed)
             let settings = continuousSettings(level: level, profile: profile, isConstrained: isConstrained)
@@ -513,12 +511,11 @@ enum CapturePolicy {
         }
     }
 
-    /// Which stretch the periodic rebuild during a trip should read.
+    /// Which stretch an automatic capture rebuild should reconcile.
     ///
-    /// The trip itself, from shortly before it began (the repository pads an hour), is all
-    /// a new fix can change, provided everything older was rebuilt with full context. That
-    /// holds when the last full-week rebuild read its inputs no earlier than an hour before
-    /// the window. A relaunch mid-trip, or a long trip, gets the full week instead.
+    /// Start from the oldest new evidence or the last full pass, whichever is earlier.
+    /// The repository pads that cutoff by an hour and still infers stays with the week's
+    /// context. A fresh launch, a long trip, or an older fix or visit gets the full pass.
     static func tripRebuildScope(
         movingSince: Date?,
         lastFullRebuildAt: Date?,
@@ -557,6 +554,82 @@ enum CapturePolicy {
         if pendingCount >= Tuning.flushCount { return true }
         guard let oldestPendingAt else { return true }
         return now.timeIntervalSince(oldestPendingAt) >= Tuning.flushInterval
+    }
+}
+
+/// Lets Core Location choose cheaper hardware on a low-power Balanced walk.
+/// Give the departure a precise start and stay precise for the rest of a trip
+/// if the cheaper request stops producing useful fixes.
+struct BalancedWalkingAccuracy {
+    private static let preciseStart: TimeInterval = 60
+    private static let freshFixAge: TimeInterval = 10
+    private static let recoveryTimeout: TimeInterval = 20
+    private static let usableAccuracy: CLLocationAccuracy = 40
+
+    private var lastUsableFixAt: Date?
+    private(set) var isUsingReducedAccuracy = false
+    private var needsPreciseAccuracy = false
+
+    static func isUsable(_ location: CLLocation) -> Bool {
+        location.horizontalAccuracy >= 0 && location.horizontalAccuracy <= usableAccuracy
+    }
+
+    mutating func observe(_ locations: [CLLocation], now: Date) {
+        for location in locations where Self.isUsable(location) {
+            let age = now.timeIntervalSince(location.timestamp)
+            guard age >= -1, age <= Self.freshFixAge else { continue }
+            lastUsableFixAt = max(lastUsableFixAt ?? location.timestamp, location.timestamp)
+        }
+    }
+
+    func needsRecovery(now: Date) -> Bool {
+        guard isUsingReducedAccuracy, let lastUsableFixAt else { return false }
+        return now.timeIntervalSince(lastUsableFixAt) >= Self.recoveryTimeout
+    }
+
+    mutating func apply(
+        to configuration: CaptureConfiguration,
+        level: CaptureDetailLevel,
+        energy: CaptureEnergyState,
+        tripStartedAt: Date?,
+        now: Date
+    ) -> CaptureConfiguration {
+        if needsRecovery(now: now) { needsPreciseAccuracy = true }
+        guard level == .balanced, energy.isConstrained,
+              configuration.mode == .continuous, configuration.profile == .onFoot,
+              let tripStartedAt, now.timeIntervalSince(tripStartedAt) >= Self.preciseStart,
+              !needsPreciseAccuracy, let lastUsableFixAt
+        else {
+            isUsingReducedAccuracy = false
+            return configuration
+        }
+        isUsingReducedAccuracy = isUsingReducedAccuracy || now.timeIntervalSince(lastUsableFixAt) <= Self.freshFixAge
+        guard isUsingReducedAccuracy else { return configuration }
+        var configuration = configuration
+        configuration.desiredAccuracy = kCLLocationAccuracyHundredMeters
+        return configuration
+    }
+}
+
+/// One registration at a time. Core Location can deliver more fixes before it
+/// acknowledges a circle, and a temporary failure should not keep the fallback
+/// location session running for the entire stay.
+struct DepartureRegionRegistration {
+    private var nextAttempt: ContinuousClock.Instant?
+
+    mutating func begin(at now: ContinuousClock.Instant) -> Bool {
+        if let nextAttempt, now < nextAttempt { return false }
+        // Also recovers if Core Location never delivers either callback.
+        nextAttempt = now.advanced(by: .seconds(30))
+        return true
+    }
+
+    mutating func failed(at now: ContinuousClock.Instant) {
+        nextAttempt = now.advanced(by: .seconds(5 * 60))
+    }
+
+    mutating func reset() {
+        nextAttempt = nil
     }
 }
 

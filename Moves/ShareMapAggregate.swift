@@ -4,6 +4,7 @@ import CryptoKit
 import Foundation
 import OSLog
 import SwiftData
+import UIKit
 
 struct ShareMapAggregateTrack {
     let id: UUID
@@ -324,7 +325,7 @@ enum ShareMapAggregateBuilder {
     static let recentRefreshInterval: TimeInterval = 30 * 60
     @MainActor private static var lastRecentRefreshAt: Date?
 
-    /// Brings the current month and year up to date, at most every half hour.
+    /// Prepares the current month and year while plugged in, at most every half hour.
     ///
     /// Opening the app used to refresh every period of the whole history: build 82 read
     /// twelve years of trips and stays and rebuilt this year's 1,157 tracks on every open,
@@ -333,11 +334,13 @@ enum ShareMapAggregateBuilder {
     /// period they open.
     @MainActor
     static func refreshRecent(in modelContainer: ModelContainer, now: Date = .now) async {
+        await TimelineSchemaUpgrader.waitUntilFinished()
+        let batteryState = UIDevice.current.batteryState
+        guard !ProcessInfo.processInfo.isLowPowerModeEnabled, batteryState == .charging || batteryState == .full else { return }
         if let last = lastRecentRefreshAt, now.timeIntervalSince(last) < recentRefreshInterval, now >= last {
             return
         }
         lastRecentRefreshAt = now
-        await TimelineSchemaUpgrader.waitUntilFinished()
         await refreshRecentPeriods(in: modelContainer, now: now)
     }
 
@@ -505,18 +508,22 @@ enum ShareMapAggregateBackgroundTask {
         }
     }
 
-    static func scheduleNextRun(now: Date = .now) {
-        BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: taskIdentifier)
-        let request = BGProcessingTaskRequest(identifier: taskIdentifier)
-        request.requiresNetworkConnectivity = false
-        request.requiresExternalPower = false
-        request.earliestBeginDate = Calendar.current.date(byAdding: .hour, value: 6, to: now)
-        try? BGTaskScheduler.shared.submit(request)
+    @discardableResult
+    static func scheduleNextRun(now: Date = .now) -> Task<Void, Never> {
+        BackgroundProcessingSchedule(
+            identifier: taskIdentifier,
+            earliestBeginDate: now.addingTimeInterval(6 * 60 * 60),
+            requiresExternalPower: true
+        ).ensureScheduled()
     }
 
     private static func handle(_ task: BGProcessingTask) {
-        scheduleNextRun()
         let work = Task {
+            await scheduleNextRun().value
+            if ProcessInfo.processInfo.isLowPowerModeEnabled {
+                task.setTaskCompleted(success: !Task.isCancelled)
+                return
+            }
             do {
                 let container = try await MainActor.run { try MovesApp.sharedContainer() }
                 await ShareMapAggregateBuilder.refreshAll(in: container)

@@ -119,6 +119,29 @@ final class CaptureHardeningTests: XCTestCase {
         XCTAssertEqual(assembler.events, ["rebuild week", "visit"], "The written fixes are not written twice")
     }
 
+    func testExpirationFlushesFixesBeforeEndingBackgroundTime() async {
+        var expire: (@MainActor () -> Void)?
+        var endedAfterFixes: [Int] = []
+        let assembler = RecordingAssembler()
+        assembler.rebuildDelay = .milliseconds(50)
+        let time = CaptureBackgroundTime(
+            begin: { _, expiration in expire = expiration; return 1 },
+            end: { _ in endedAfterFixes.append(assembler.immediateWrites) }
+        )
+        let pipeline = CaptureIngestPipeline(assembler: assembler, backgroundTime: time)
+        pipeline.rebuild(.week)
+        await Task.yield()
+        pipeline.store([fix(metersEast: 0, at: start, accuracy: 5)], source: .continuous)
+
+        expire?()
+        XCTAssertEqual(endedAfterFixes, [1])
+        // The currently running rebuild read before the emergency write.
+        pipeline.rebuild(.week)
+        await pipeline.drain()
+        XCTAssertEqual(assembler.events, ["rebuild week", "rebuild week"])
+        XCTAssertEqual(assembler.immediateWrites, 1)
+    }
+
     /// From a real evening: a visit's place lookup never came back, and every fix of the
     /// drive that followed sat in memory behind it until the app was ended.
     func testFixesAreWrittenPastAJobThatHasStoppedMoving() async {
@@ -255,6 +278,17 @@ final class CaptureHardeningTests: XCTestCase {
         )
         // Clock set back below the last rebuild.
         XCTAssertEqual(CapturePolicy.tripRebuildScope(movingSince: nil, lastFullRebuildAt: now.addingTimeInterval(60), now: now), .week)
+    }
+
+    func testPassiveCaptureUsesTheRecentWindowAfterAFullPassButRevisitsLateEvidence() async throws {
+        let (assembler, _) = try makeAssembler(resolver: NoNames())
+        let oldestFix = Date.now.addingTimeInterval(-15 * 60)
+        XCTAssertEqual(assembler.captureRebuildScope(since: oldestFix, at: .now), .week)
+
+        await assembler.reconcile(.week)
+
+        XCTAssertEqual(assembler.captureRebuildScope(since: oldestFix, at: .now), .recentTrip(since: oldestFix))
+        XCTAssertEqual(assembler.captureRebuildScope(since: .distantPast, at: .now), .week)
     }
 
     func testRebuildScopesMergeToTheWiderOne() {
@@ -556,8 +590,8 @@ final class CaptureHardeningTests: XCTestCase {
     func testStraightDrivingIsThinnedAndTurnsAreKept() {
         let straight = simulateDrive(level: .balanced, speed: 25, duration: 10 * 60, turnEvery: nil)
         let straightIntervals = intervals(straight)
-        XCTAssertGreaterThanOrEqual(straightIntervals.min() ?? 0, 15)
-        XCTAssertLessThan(straight.count, 50, "A straight 10 km is 40 fixes, not 120")
+        XCTAssertGreaterThanOrEqual(straightIntervals.min() ?? 0, 18)
+        XCTAssertTrue((32...35).contains(straight.count), "Keep about 34 fixes over ten minutes of straight driving")
 
         // A road turning 90° every 400 m keeps fixes at each turn.
         let city = simulateDrive(level: .balanced, speed: 12, duration: 10 * 60, turnEvery: 400)
@@ -616,11 +650,26 @@ final class CaptureHardeningTests: XCTestCase {
             for: schema,
             configurations: [ModelConfiguration(schema: schema, url: storeURL, cloudKitDatabase: .none)]
         )
-        let repository = SwiftDataTimelineRepository(modelContext: ModelContext(container))
+        let context = ModelContext(container)
+        let repository = SwiftDataTimelineRepository(modelContext: context)
+        let historyOnly = ProcessInfo.processInfo.environment["MOVES_CAPTURE_HISTORY_ONLY"] == "1"
+        let photoSource = LocationSampleSource.photoLibrary.rawValue
+        var latest = FetchDescriptor<LocationSample>(
+            predicate: #Predicate { $0.sourceRawValue != photoSource },
+            sortBy: [SortDescriptor(\.timestamp, order: .reverse)]
+        )
+        latest.fetchLimit = 1
+        let now = if historyOnly {
+            try XCTUnwrap(context.fetch(latest).first?.timestamp).addingTimeInterval(5 * 60)
+        } else {
+            Date.now
+        }
         let assembler = DefaultTimelineAssembler(
             repository: repository,
             motionClassifier: UnknownMotion(),
-            placeNameResolver: NoNames()
+            placeNameResolver: NoNames(),
+            now: { now },
+            paceRulesDefaults: nil
         )
 
         func time(_ scope: CaptureRebuildScope, runs: Int = 3) async -> [Int] {
@@ -628,13 +677,14 @@ final class CaptureHardeningTests: XCTestCase {
             for _ in 0..<runs {
                 let began = Date()
                 await assembler.reconcile(scope)
-                timings.append(Int(Date().timeIntervalSince(began) * 1_000))
+                let elapsed = Int(Date().timeIntervalSince(began) * 1_000)
+                print("Capture replay \(scope): \(elapsed) ms")
+                timings.append(elapsed)
             }
             return timings
         }
 
         var lines: [String] = []
-        let now = Date()
         // A trip in progress: the last 40 minutes, since a week rebuild an hour ago.
         let tripScope = CaptureRebuildScope.recentTrip(since: now.addingTimeInterval(-40 * 60))
         let realSamples = try ModelContext(container).fetchCount(FetchDescriptor<LocationSample>())
@@ -642,7 +692,7 @@ final class CaptureHardeningTests: XCTestCase {
         lines.append("real store (\(realSamples) fixes): week \(await time(.week)) ms, trip \(await time(tripScope)) ms")
 
         var added = 0
-        for day in 0..<7 {
+        for day in 0..<(historyOnly ? 0 : 7) {
             let dayFixes = denseDay(endingAt: now.addingTimeInterval(TimeInterval(-day) * 86_400 - 5 * 60))
             _ = try repository.appendSamples(from: dayFixes, source: .continuous)
             try repository.saveIfNeeded()

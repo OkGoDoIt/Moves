@@ -19,6 +19,9 @@ struct TrackingSettingsPage: View {
     @State private var motionStatus = CMMotionActivityManager.authorizationStatus()
 
     var body: some View {
+        // Read this before the lazy stack builds its rows, so a published change
+        // supplies a new selection to the already visible card.
+        let selectedLevel = captureManager.captureDetailLevel
         SettingsScrollPage("Tracking") {
             statusCard
 
@@ -27,7 +30,7 @@ struct TrackingSettingsPage: View {
                     if index > 0 {
                         Divider()
                     }
-                    detailOption(level)
+                    detailOption(level, isSelected: level == selectedLevel)
                 }
             }
 
@@ -308,9 +311,8 @@ extension TrackingSettingsPage {
 
     // MARK: Detail
 
-    private func detailOption(_ level: CaptureDetailLevel) -> some View {
-        let isSelected = captureManager.captureDetailLevel == level
-        return Button {
+    private func detailOption(_ level: CaptureDetailLevel, isSelected: Bool) -> some View {
+        Button {
             captureManager.setCaptureDetailLevel(level)
         } label: {
             HStack(alignment: .firstTextBaseline, spacing: 12) {

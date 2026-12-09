@@ -6,6 +6,24 @@ import XCTest
 
 final class TimelineTabTests: XCTestCase {
     @MainActor
+    func testDisabledCalendarSyncDoesNotOpenEventKitOnLaunch() async throws {
+        let suite = "MovesCalendarTests.\(UUID())"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let schema = Schema(MovesTimelineSchema.models)
+        let container = try ModelContainer(
+            for: schema, configurations: ModelConfiguration(schema: schema, isStoredInMemoryOnly: true, cloudKitDatabase: .none)
+        )
+        let sync = MovesCalendarSync(container: container, defaults: defaults) {
+            XCTFail("A capture-only wake should not open EventKit")
+            return EKEventStore()
+        }
+        XCTAssertFalse(sync.isEnabled)
+        sync.schedule()
+        await sync.sync()
+    }
+
+    @MainActor
     func testCalendarSyncUpdatesDeduplicatesAndLeavesUnrelatedEventsAlone() async throws {
         #if targetEnvironment(simulator)
         guard EKEventStore.authorizationStatus(for: .event) == .fullAccess else {

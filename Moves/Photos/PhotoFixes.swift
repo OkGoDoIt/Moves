@@ -103,6 +103,8 @@ struct PhotoFixStatus: Equatable, Sendable {
 /// can change its result: the library itself (PhotoKit's persistent change token moves) and,
 /// for a photo still waiting for the phone's own fixes around it, new fixes.
 struct PhotoRecentPassGate: Equatable {
+    private static let minimumAutomaticInterval: TimeInterval = 3 * 60
+
     enum Trigger: Equatable {
         /// PhotoKit reported a change, or Moves became active.
         case library
@@ -117,6 +119,18 @@ struct PhotoRecentPassGate: Equatable {
     private(set) var hasLooked = false
     /// Camera photos the last look left waiting for fixes around them.
     private(set) var photosWaitingForFixes = false
+    private var lastAttemptAt: Date?
+
+    func delayBeforeAttempt(trigger: Trigger, now: Date) -> TimeInterval {
+        guard trigger != .access, let lastAttemptAt else { return 0 }
+        let elapsed = now.timeIntervalSince(lastAttemptAt)
+        guard elapsed >= 0 else { return 0 }
+        return max(0, Self.minimumAutomaticInterval - elapsed)
+    }
+
+    mutating func recordAttempt(at now: Date) {
+        lastAttemptAt = now
+    }
 
     /// - Parameter token: The library's current change token, archived; nil when PhotoKit
     ///   cannot say, which counts as a change.

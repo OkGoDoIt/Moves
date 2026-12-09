@@ -8,6 +8,8 @@
 import SwiftUI
 import SwiftData
 import AppIntents
+import BackgroundTasks
+import OSLog
 import UIKit
 import UserNotifications
 
@@ -53,7 +55,7 @@ struct MovesApp: App {
     init() {
         LaunchLog.mark("App init")
         if !ProcessInfo.processInfo.isRunningUnitTests { LaunchLog.watchMainThread() }
-        _startup = State(initialValue: Result { MovesRuntime(container: try Self.sharedContainer()) })
+        _startup = State(initialValue: Result { try Self.openRuntime() })
     }
 
     var body: some Scene {
@@ -67,10 +69,27 @@ struct MovesApp: App {
                 } description: {
                     Text("Try again to reopen your saved history.")
                 } actions: {
-                    Button("Try again") { startup = Result { MovesRuntime(container: try Self.sharedContainer()) } }
+                    Button("Try again") { startup = Result { try Self.openRuntime() } }
                 }
             }
         }
+    }
+
+    private static func openRuntime() throws -> MovesRuntime {
+        // An iOS location wake can end during a cold launch. Protect the store open
+        // and the runtime's synchronous history reads until they release their locks.
+        let backgroundTime = CaptureBackgroundTime.application
+        var task: Int?
+        func endBackgroundTime() {
+            guard let identifier = task else { return }
+            task = nil
+            backgroundTime.end(identifier)
+        }
+        if !ProcessInfo.processInfo.isRunningUnitTests {
+            task = backgroundTime.begin("Open Moves timeline", endBackgroundTime)
+        }
+        defer { endBackgroundTime() }
+        return MovesRuntime(container: try sharedContainer())
     }
 
     /// The store's one container for this process.
@@ -325,13 +344,15 @@ private struct MovesRunningContent: View {
             importQueue.sceneChanged(newPhase)
             photoLibraryController.sceneChanged(isActive: newPhase == .active)
             // Leaving and returning are when the log is most worth having on disk.
-            Task(priority: .utility) { await DiagnosticsLog.shared.export() }
+            if newPhase != .inactive {
+                Task(priority: .utility) { await DiagnosticsLog.shared.export() }
+            }
             if newPhase == .background {
                 Task(priority: .utility) { await PlaceGeocodeBackfill.stopForegroundTrickle() }
                 MapTileBackgroundTask.schedule()
             }
             if newPhase == .active {
-                DailyTimelineBackup.scheduleNextRun()
+                DailyTimelineBackup.ensureScheduled()
                 ShareMapAggregateBackgroundTask.scheduleNextRun()
                 PlaceGeocodeBackfill.scheduleNextRun()
                 Task {
@@ -361,6 +382,50 @@ private struct MovesRunningContent: View {
                 }
             }
         }
+    }
+}
+
+/// Keeps a pending maintenance request across scene changes and process restarts.
+struct BackgroundProcessingSchedule: Sendable {
+    let identifier: String
+    var earliestBeginDate: Date?
+    var requiresExternalPower = false
+    var requiresNetworkConnectivity = false
+
+    @MainActor private static var beingScheduled: Set<String> = []
+    private static let log = Logger(subsystem: MovesAppIdentity.bundleIdentifier, category: "BackgroundTasks")
+
+    @discardableResult
+    func ensureScheduled(when isEnabled: @escaping @MainActor () -> Bool = { true }) -> Task<Void, Never> {
+        Task { @MainActor in
+            guard !ProcessInfo.processInfo.isRunningUnitTests, isEnabled(),
+                  Self.beingScheduled.insert(identifier).inserted
+            else { return }
+            defer { Self.beingScheduled.remove(identifier) }
+            let scheduler = BGTaskScheduler.shared
+            let pending = await scheduler.pendingTaskRequests()
+            guard isEnabled(), let request = requestToSubmit(given: pending) else { return }
+            do {
+                try scheduler.submit(request)
+            } catch {
+                Self.log.debug("Could not schedule \(identifier, privacy: .public): \(error.localizedDescription, privacy: .public)")
+            }
+        }
+    }
+
+    func requestToSubmit(given pending: [BGTaskRequest]) -> BGProcessingTaskRequest? {
+        let existing = pending.first { $0.identifier == identifier } as? BGProcessingTaskRequest
+        if let existing, existing.requiresExternalPower == requiresExternalPower,
+           existing.requiresNetworkConnectivity == requiresNetworkConnectivity {
+            return nil
+        }
+
+        let request = BGProcessingTaskRequest(identifier: identifier)
+        request.requiresExternalPower = requiresExternalPower
+        request.requiresNetworkConnectivity = requiresNetworkConnectivity
+        // When upgrading an existing request's constraints, preserve its place in time.
+        request.earliestBeginDate = existing == nil ? earliestBeginDate : existing?.earliestBeginDate
+        return request
     }
 }
 

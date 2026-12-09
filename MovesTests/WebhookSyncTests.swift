@@ -545,6 +545,74 @@ final class WebhookSyncTests: XCTestCase {
     }
 
     @MainActor
+    func testChangingWebhookPayloadStopsAnInFlightBatchAndKeepsTheResetCursor() async throws {
+        let container = try makeInMemoryContainer()
+        let defaults = makeDefaults()
+        let cursorKey = "Moves.webhook.sampleCursor"
+        defaults.set("https://hooks.example.com/moves", forKey: "Moves.webhook.serverURL")
+        defaults.set(false, forKey: "Moves.webhook.sendTransitions")
+        defaults.set(false, forKey: "Moves.webhook.sendNative")
+        defaults.set(Date.now.addingTimeInterval(-60), forKey: cursorKey)
+        let requests = PausedUploadRequests()
+        let manager = WebhookSyncManager(
+            modelContainer: container, defaults: defaults, client: makeClient(handler: requests.response)
+        )
+        try insertLiveSamples(in: container)
+
+        let upload = Task { await manager.syncNewItemsNow() }
+        await fulfillment(of: [requests.firstRequest], timeout: 5)
+        var options = manager.payloadOptions()
+        options.sendOwnTracksLocations = false
+        manager.setPayloadOptions(options)
+        options.sendOwnTracksLocations = true
+        manager.setPayloadOptions(options)
+        let reset = defaults.object(forKey: cursorKey) as? Date
+        requests.finishFirstRequest()
+        await upload.value
+
+        XCTAssertEqual(requests.count, 1)
+        XCTAssertEqual(defaults.object(forKey: cursorKey) as? Date, reset)
+        XCTAssertFalse(manager.state.lastOperationFailed)
+    }
+
+    @MainActor
+    func testDisablingAutomaticLocationUploadsStopsAnInFlightBatch() async throws {
+        let container = try makeInMemoryContainer()
+        let defaults = makeDefaults()
+        let prefix = "Moves.locationServices.traccar."
+        let cursor = Date.now.addingTimeInterval(-60)
+        defaults.set("https://traccar.example.com:5144", forKey: prefix + "serverURL")
+        defaults.set("phone", forKey: prefix + "deviceID")
+        defaults.set(true, forKey: prefix + "automaticSync")
+        defaults.set(cursor, forKey: prefix + "uploadCursor")
+        let requests = PausedUploadRequests()
+        WebhookURLProtocolStub.handler = requests.response
+        let manager = LocationServiceSyncManager(
+            modelContainer: container, defaults: defaults, client: LocationServiceAPIClient(session: makeStubbedSession())
+        )
+        try insertLiveSamples(in: container)
+
+        let upload = Task { await manager.syncNewSamplesIfEnabled(.traccar) }
+        await fulfillment(of: [requests.firstRequest], timeout: 5)
+        manager.setAutomaticSyncEnabled(false, for: .traccar)
+        requests.finishFirstRequest()
+        await upload.value
+
+        XCTAssertEqual(requests.count, 1)
+        XCTAssertEqual(defaults.object(forKey: prefix + "uploadCursor") as? Date, cursor)
+        XCTAssertFalse(manager.state(for: .traccar).lastOperationFailed)
+    }
+
+    @MainActor
+    private func insertLiveSamples(in container: ModelContainer) throws {
+        let context = ModelContext(container)
+        let now = Date.now
+        context.insert(makeSample(source: .continuous, latitude: 1, timestamp: now.addingTimeInterval(-10)))
+        context.insert(makeSample(source: .continuous, latitude: 2, timestamp: now))
+        try context.save()
+    }
+
+    @MainActor
     func testTurningAutomaticUploadsOnStartsFromNow() throws {
         let container = try makeInMemoryContainer()
         let defaults = makeDefaults()
@@ -825,6 +893,31 @@ final class WebhookSyncTests: XCTestCase {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.protocolClasses = [WebhookURLProtocolStub.self]
         return URLSession(configuration: configuration)
+    }
+}
+
+private final class PausedUploadRequests {
+    let firstRequest = XCTestExpectation(description: "The server has received the first upload request")
+    private let release = DispatchSemaphore(value: 0)
+    private let lock = NSLock()
+    private var requestCount = 0
+
+    var count: Int { lock.withLock { requestCount } }
+
+    func response(to _: URLRequest) -> (Data, Int, [String: String]) {
+        let isFirst = lock.withLock {
+            requestCount += 1
+            return requestCount == 1
+        }
+        if isFirst {
+            firstRequest.fulfill()
+            _ = release.wait(timeout: .now() + 10)
+        }
+        return (Data(), 200, [:])
+    }
+
+    func finishFirstRequest() {
+        release.signal()
     }
 }
 

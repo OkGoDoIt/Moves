@@ -9,21 +9,22 @@ import UIKit
 /// assertion, iOS can suspend the app between the two, and a suspended app that is
 /// then ended loses the fixes it was holding.
 struct CaptureBackgroundTime {
-    var begin: @MainActor (_ name: String, _ expired: @escaping @MainActor () -> Void) -> Int
+    var begin: @MainActor (_ name: String, _ expired: @escaping @MainActor () -> Void) -> Int?
     var end: @MainActor (_ identifier: Int) -> Void
 
     static let application = CaptureBackgroundTime(
         begin: { name, expired in
-            UIApplication.shared.beginBackgroundTask(withName: name) {
+            let identifier = UIApplication.shared.beginBackgroundTask(withName: name) {
                 MainActor.assumeIsolated { expired() }
-            }.rawValue
+            }
+            return identifier == .invalid ? nil : identifier.rawValue
         },
         end: { identifier in
             UIApplication.shared.endBackgroundTask(UIBackgroundTaskIdentifier(rawValue: identifier))
         }
     )
 
-    static let unavailable = CaptureBackgroundTime(begin: { _, _ in 0 }, end: { _ in })
+    static let unavailable = CaptureBackgroundTime(begin: { _, _ in nil }, end: { _ in })
 }
 
 /// Waits for an answer that depends on something outside the app (the network, Core
@@ -40,6 +41,7 @@ enum BoundedWait {
             gate.open(continuation)
             let timer = Task {
                 try? await Task.sleep(for: .seconds(seconds))
+                guard !Task.isCancelled else { return }
                 gate.finish(fallback)
             }
             Task {
@@ -110,11 +112,10 @@ final class CaptureIngestPipeline {
     private var queue: [Job] = []
     private var running: Job?
     private var runningSince: ContinuousClock.Instant?
-    /// Counts jobs, so a stall check can tell whether the job it was set for is still the one running.
-    private var runningSerial = 0
     /// Fixes were written past the running job, so it has not seen everything in the store.
     private var wroteFixesPastRunningJob = false
     private var consumer: Task<Void, Never>?
+    private var stallCheck: Task<Void, Never>?
     private var backgroundTask: Int?
     private var drainWaiters: [CheckedContinuation<Void, Never>] = []
     /// Rebuild requests dropped because another rebuild already covered them. For tests and logs.
@@ -151,6 +152,7 @@ final class CaptureIngestPipeline {
             return
         }
         enqueue(.store(locations, source: source))
+        watchForStall()
     }
 
     private var isStalled: Bool {
@@ -206,6 +208,7 @@ final class CaptureIngestPipeline {
             }
         }
         queue = kept
+        if written > 0, running != nil { wroteFixesPastRunningJob = true }
         return written
     }
 
@@ -237,7 +240,7 @@ final class CaptureIngestPipeline {
         queue.append(job)
         if backgroundTask == nil {
             backgroundTask = backgroundTime.begin("Moves capture write") { [weak self] in
-                self?.endBackgroundTime()
+                self?.backgroundTimeExpired()
             }
         }
         if consumer == nil {
@@ -253,10 +256,17 @@ final class CaptureIngestPipeline {
             let started = ContinuousClock.now
             running = job
             runningSince = started
-            runningSerial += 1
             wroteFixesPastRunningJob = false
-            watchForStall(serial: runningSerial)
+            let fixesAreWaiting = queue.contains { job in
+                if case .store = job { return true }
+                return false
+            }
+            if fixesAreWaiting {
+                watchForStall()
+            }
             await perform(job)
+            stallCheck?.cancel()
+            stallCheck = nil
             running = nil
             runningSince = nil
             let seconds = (ContinuousClock.now - started) / .seconds(1)
@@ -272,15 +282,23 @@ final class CaptureIngestPipeline {
         for waiter in waiters { waiter.resume() }
     }
 
-    /// Fixes queued behind a job that turns out to be slow are written once it has had its
-    /// time, even if no further fix arrives to notice.
-    private func watchForStall(serial: Int) {
-        let allowance = stallAllowance
-        Task { [weak self] in
-            try? await Task.sleep(for: .seconds(allowance))
-            guard let self, self.running != nil, self.runningSerial == serial else { return }
-            self.writeFixesPastRunningJob()
+    /// A timer is only needed when an unfinished job is holding recorded fixes back.
+    private func watchForStall() {
+        guard stallCheck == nil, let runningSince else { return }
+        let deadline = runningSince.advanced(by: .seconds(stallAllowance))
+        stallCheck = Task { [weak self] in
+            try? await Task.sleep(until: deadline, clock: .continuous)
+            guard !Task.isCancelled else { return }
+            self?.writeFixesPastRunningJob()
         }
+    }
+
+    private func backgroundTimeExpired() {
+        let count = writeQueuedFixesBeforeTermination()
+        if count > 0 {
+            Self.log.notice("Background time expired with \(count) queued fixes; flushed before suspension")
+        }
+        endBackgroundTime()
     }
 
     private func perform(_ job: Job) async {

@@ -775,7 +775,8 @@ final class PlacesIndexTests: XCTestCase {
         try context.save()
 
         let saves = SaveCounter()
-        let observer = NotificationCenter.default.addObserver(forName: ModelContext.didSave, object: nil, queue: nil) { _ in
+        let observer = NotificationCenter.default.addObserver(forName: ModelContext.didSave, object: nil, queue: nil) { note in
+            guard let context = note.object as? ModelContext, context.container === container else { return }
             saves.increment()
         }
         defer { NotificationCenter.default.removeObserver(observer) }

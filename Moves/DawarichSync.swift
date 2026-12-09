@@ -578,6 +578,7 @@ struct LocationServiceAPIClient {
         trackingUsername: String,
         deviceID: String
     ) async throws {
+        try Task.checkCancellation()
         switch configuration.service {
         case .dawarich:
             let payload = DawarichUploadPayload(
@@ -591,6 +592,7 @@ struct LocationServiceAPIClient {
 
         case .reitti:
             for sample in samples {
+                try Task.checkCancellation()
                 let payload = OwnTracksLocationPayload(sample: sample, deviceID: nil)
                 var request = request(url: configuration.endpoint("api/v1/ingest/owntracks"), bearerToken: credentials.token)
                 request.httpMethod = "POST"
@@ -601,6 +603,7 @@ struct LocationServiceAPIClient {
 
         case .geoPulse:
             for sample in samples {
+                try Task.checkCancellation()
                 let payload = OwnTracksLocationPayload(sample: sample, deviceID: nil)
                 var request = request(url: configuration.endpoint("api/owntracks"), basic: credentials)
                 request.setValue(deviceID, forHTTPHeaderField: "X-Limit-D")
@@ -612,6 +615,7 @@ struct LocationServiceAPIClient {
 
         case .ownTracksRecorder:
             for sample in samples {
+                try Task.checkCancellation()
                 let topic = "owntracks/\(trackingUsername)/\(deviceID)"
                 let payload = OwnTracksLocationPayload(sample: sample, deviceID: nil, topic: topic)
                 var request = request(url: configuration.endpoint("pub"), basic: credentials)
@@ -625,6 +629,7 @@ struct LocationServiceAPIClient {
 
         case .traccar:
             for sample in samples {
+                try Task.checkCancellation()
                 let payload = OwnTracksLocationPayload(sample: sample, deviceID: deviceID)
                 var request = request(url: configuration.baseURL)
                 request.httpMethod = "POST"
@@ -692,6 +697,7 @@ final class LocationServiceSyncManager: ObservableObject {
     private let defaults: UserDefaults
     private let client: LocationServiceAPIClient
     private var notificationObserver: NSObjectProtocol?
+    private var uploads: [LocationService: Task<Void, Never>] = [:]
     private var resyncRequested: Set<LocationService> = []
     private static let batchSize = 100
 
@@ -804,6 +810,7 @@ final class LocationServiceSyncManager: ObservableObject {
 
         let previousURL = currentConfiguration(for: service)?.baseURL
         try LocationServiceKeychain.save(credentials, for: service)
+        uploads[service]?.cancel()
         defaults.set(input.dawarichServerKind.rawValue, forKey: key(service, "serverKind"))
         defaults.set(input.serverURL.trimmingCharacters(in: .whitespacesAndNewlines), forKey: key(service, "serverURL"))
         defaults.set(trackingUsername, forKey: key(service, "trackingUsername"))
@@ -825,6 +832,7 @@ final class LocationServiceSyncManager: ObservableObject {
 
     func disconnect(_ service: LocationService) throws {
         try LocationServiceKeychain.remove(for: service)
+        uploads[service]?.cancel()
         for suffix in ["serverKind", "serverURL", "trackingUsername", "deviceID", "automaticSync", "uploadCursor", "lastSuccess"] {
             defaults.removeObject(forKey: key(service, suffix))
         }
@@ -836,8 +844,10 @@ final class LocationServiceSyncManager: ObservableObject {
     }
 
     func setAutomaticSyncEnabled(_ enabled: Bool, for service: LocationService) {
+        let wasEnabled = defaults.bool(forKey: key(service, "automaticSync"))
+        if enabled != wasEnabled { uploads[service]?.cancel() }
         // Turning automatic uploads on starts from now, so time spent off is never backfilled.
-        if enabled, !defaults.bool(forKey: key(service, "automaticSync")) {
+        if enabled, !wasEnabled {
             defaults.set(Date.now, forKey: key(service, "uploadCursor"))
         }
         defaults.set(enabled, forKey: key(service, "automaticSync"))
@@ -872,21 +882,28 @@ final class LocationServiceSyncManager: ObservableObject {
     }
 
     private func performSync(service: LocationService, allHistory: Bool) async {
-        guard !state(for: service).isSyncing else {
+        guard uploads[service] == nil else {
             resyncRequested.insert(service)
             return
         }
 
-        updateState(for: service) { $0.isSyncing = true }
         resyncRequested.remove(service)
+        let upload = Task { await uploadBatches(service: service, allHistory: allHistory) }
+        uploads[service] = upload
+        updateState(for: service) { $0.isSyncing = true }
         defer {
+            uploads[service] = nil
             updateState(for: service) { $0.isSyncing = false }
             if resyncRequested.remove(service) != nil, state(for: service).automaticSyncEnabled {
                 Task { await syncNewSamplesIfEnabled(service) }
             }
         }
+        await withTaskCancellationHandler(operation: { await upload.value }, onCancel: { upload.cancel() })
+    }
 
+    private func uploadBatches(service: LocationService, allHistory: Bool) async {
         do {
+            try Task.checkCancellation()
             guard let configuration = currentConfiguration(for: service) else {
                 throw LocationServiceError.notConfigured(service)
             }
@@ -905,6 +922,9 @@ final class LocationServiceSyncManager: ObservableObject {
                 descriptor.fetchLimit = Self.batchSize
                 let samples = try modelContext.fetch(descriptor)
                 guard !samples.isEmpty else { break }
+                // Keep values across the network wait. The timeline can change in the meantime.
+                let count = samples.count
+                let nextCursor = samples.map(\.createdAt).max() ?? cursor
 
                 try await client.upload(
                     samples.map(LocationExportSample.init),
@@ -913,12 +933,13 @@ final class LocationServiceSyncManager: ObservableObject {
                     trackingUsername: input.trackingUsername,
                     deviceID: input.deviceID
                 )
-                uploadedCount += samples.count
-                cursor = samples.map(\.createdAt).max() ?? cursor
+                try Task.checkCancellation()
+                uploadedCount += count
+                cursor = nextCursor
                 if !allHistory {
                     defaults.set(cursor, forKey: key(service, "uploadCursor"))
                 }
-                if samples.count < Self.batchSize { break }
+                if count < Self.batchSize { break }
             }
 
             if allHistory {
@@ -934,6 +955,7 @@ final class LocationServiceSyncManager: ObservableObject {
                     : "Uploaded \(uploadedCount) location point\(uploadedCount == 1 ? "" : "s") to \(service.title)."
             }
         } catch {
+            guard !Task.isCancelled else { return }
             record(error: error, for: service)
         }
     }

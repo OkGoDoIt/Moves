@@ -63,14 +63,20 @@ final class MovesCalendarSync: ObservableObject {
     @Published private(set) var since: Date
     @Published private(set) var calendarTitle: String?
     private let container: ModelContainer
-    private let store = EKEventStore()
+    private let makeEventStore: () -> EKEventStore
+    private lazy var store = makeEventStore()
     private let defaults: UserDefaults
     private var observers: Set<AnyCancellable> = []
     private var scheduledSync: Task<Void, Never>?
 
-    init(container: ModelContainer, defaults: UserDefaults = .standard) {
+    init(
+        container: ModelContainer,
+        defaults: UserDefaults = .standard,
+        makeEventStore: @escaping () -> EKEventStore = { EKEventStore() }
+    ) {
         self.container = container
         self.defaults = defaults
+        self.makeEventStore = makeEventStore
         isEnabled = defaults.bool(forKey: Keys.enabled)
         since = defaults.object(forKey: Keys.since) as? Date ?? Calendar.current.startOfDay(for: .now)
         lastSync = defaults.object(forKey: Keys.lastSync) as? Date

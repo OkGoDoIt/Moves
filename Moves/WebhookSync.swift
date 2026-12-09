@@ -403,6 +403,7 @@ struct WebhookAPIClient {
     }
 
     private func post(_ body: Data, to endpoint: WebhookEndpoint, bearerToken: String?) async throws {
+        try Task.checkCancellation()
         var request = jsonRequest(url: endpoint.url, bearerToken: bearerToken)
         request.httpMethod = "POST"
         request.httpBody = body
@@ -458,6 +459,7 @@ final class WebhookSyncManager: ObservableObject {
     private let defaults: UserDefaults
     private let client: WebhookAPIClient
     private var notificationObserver: NSObjectProtocol?
+    private var currentUpload: Task<Void, Never>?
     private var resyncRequested = false
     private static let batchSize = 50
 
@@ -523,7 +525,10 @@ final class WebhookSyncManager: ObservableObject {
     }
 
     func setPayloadOptions(_ options: WebhookPayloadOptions) {
-        stampCursorsForNewlyEnabledPayloads(from: payloadOptions(), to: options)
+        let previous = payloadOptions()
+        guard previous != options else { return }
+        currentUpload?.cancel()
+        stampCursorsForNewlyEnabledPayloads(from: previous, to: options)
         defaults.set(options.sendOwnTracksLocations, forKey: Keys.sendOwnTracks)
         defaults.set(options.sendOwnTracksTransitions, forKey: Keys.sendTransitions)
         defaults.set(options.sendNativeTimeline, forKey: Keys.sendNative)
@@ -544,6 +549,7 @@ final class WebhookSyncManager: ObservableObject {
 
         let previous = currentEndpoint()?.url
         try WebhookKeychain.saveToken(token)
+        currentUpload?.cancel()
         defaults.set(urlString.trimmingCharacters(in: .whitespacesAndNewlines), forKey: Keys.serverURL)
         if previous != endpoint.url {
             stampCursors(to: Date.now)
@@ -555,6 +561,7 @@ final class WebhookSyncManager: ObservableObject {
 
     func disconnect() throws {
         try WebhookKeychain.remove()
+        currentUpload?.cancel()
         for key in [
             Keys.serverURL,
             Keys.automaticSync,
@@ -572,8 +579,10 @@ final class WebhookSyncManager: ObservableObject {
     }
 
     func setAutomaticSyncEnabled(_ enabled: Bool) {
+        let wasEnabled = defaults.bool(forKey: Keys.automaticSync)
+        if enabled != wasEnabled { currentUpload?.cancel() }
         // Turning automatic uploads on starts from now, so time spent off is never backfilled.
-        if enabled, !defaults.bool(forKey: Keys.automaticSync) {
+        if enabled, !wasEnabled {
             stampCursors(to: Date.now)
         }
         defaults.set(enabled, forKey: Keys.automaticSync)
@@ -606,21 +615,28 @@ final class WebhookSyncManager: ObservableObject {
     }
 
     private func performSync(allHistory: Bool) async {
-        guard !state.isSyncing else {
+        guard currentUpload == nil else {
             resyncRequested = true
             return
         }
 
-        state.isSyncing = true
         resyncRequested = false
+        let upload = Task { await uploadBatches(allHistory: allHistory) }
+        currentUpload = upload
+        state.isSyncing = true
         defer {
+            currentUpload = nil
             state.isSyncing = false
             if resyncRequested, state.automaticSyncEnabled {
                 Task { await syncNewItemsIfEnabled() }
             }
         }
+        await withTaskCancellationHandler(operation: { await upload.value }, onCancel: { upload.cancel() })
+    }
 
+    private func uploadBatches(allHistory: Bool) async {
         do {
+            try Task.checkCancellation()
             guard let endpoint = currentEndpoint() else {
                 throw WebhookSyncError.notConfigured
             }
@@ -673,6 +689,7 @@ final class WebhookSyncManager: ObservableObject {
                     endpoint: endpoint,
                     bearerToken: token
                 )
+                try Task.checkCancellation()
                 uploadedCount += batchCount
                 sampleCursor = nextCursors.0
                 visitCursor = nextCursors.1
@@ -707,6 +724,7 @@ final class WebhookSyncManager: ObservableObject {
                 ? "The webhook is up to date."
                 : "Posted \(uploadedCount) record\(uploadedCount == 1 ? "" : "s") to the webhook."
         } catch {
+            guard !Task.isCancelled else { return }
             record(error: error)
         }
     }

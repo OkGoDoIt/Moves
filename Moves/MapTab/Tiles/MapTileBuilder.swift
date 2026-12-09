@@ -484,21 +484,22 @@ enum MapTileBackgroundTask {
 
     /// iOS picks the moment: plugged in and idle, usually overnight. Asked for each time Moves
     /// leaves the screen, so the day's history is in the tiles by morning.
-    static func schedule() {
-        let request = BGProcessingTaskRequest(identifier: taskIdentifier)
-        request.requiresNetworkConnectivity = false
-        request.requiresExternalPower = true
-        try? BGTaskScheduler.shared.submit(request)
+    @discardableResult
+    static func schedule(earliestBeginDate: Date? = nil) -> Task<Void, Never> {
+        BackgroundProcessingSchedule(
+            identifier: taskIdentifier,
+            earliestBeginDate: earliestBeginDate,
+            requiresExternalPower: true
+        ).ensureScheduled()
     }
 
     private static func handle(_ task: BGProcessingTask) {
-        // Roger's rule for heavy history work: none while Low Power Mode is on.
-        guard !ProcessInfo.processInfo.isLowPowerModeEnabled else {
-            schedule()
-            task.setTaskCompleted(success: false)
-            return
-        }
         let work = Task.detached(priority: .utility) {
+            guard !ProcessInfo.processInfo.isLowPowerModeEnabled else {
+                await schedule(earliestBeginDate: .now.addingTimeInterval(60 * 60)).value
+                task.setTaskCompleted(success: false)
+                return
+            }
             let started = Date()
             do {
                 await TimelineSchemaUpgrader.waitUntilFinished()
@@ -514,7 +515,7 @@ enum MapTileBackgroundTask {
             } catch {
                 MapTileBuilder.log.notice("charging tile build stopped after \(Date().timeIntervalSince(started), format: .fixed(precision: 0), privacy: .public) s: \(String(describing: error), privacy: .public)")
                 // Cut off by iOS or a failure: pick up where it stopped on the next charge.
-                schedule()
+                await schedule().value
                 task.setTaskCompleted(success: false)
             }
         }

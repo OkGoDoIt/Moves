@@ -1182,6 +1182,7 @@ protocol TimelineRepository {
     /// can arrive after the removal.
     func visitWasRemoved(_ visit: CLVisit) throws -> Bool
     func appendSamples(from locations: [CLLocation], source: LocationSampleSource) throws -> [LocationSample]
+    func appendCaptureSamples(from locations: [CLLocation], source: LocationSampleSource) throws -> Bool
     func latestPlace(before date: Date, excluding placeID: UUID?) throws -> VisitPlace?
     /// The live stop with this id, or nil once it is deleted or retired.
     func livePlace(id: UUID) throws -> VisitPlace?
@@ -1958,10 +1959,22 @@ final class SwiftDataTimelineRepository: TimelineRepository {
     }
 
     func appendSamples(from locations: [CLLocation], source: LocationSampleSource) throws -> [LocationSample] {
-        guard !locations.isEmpty else { return [] }
+        try appendSamplesReportingChanges(from: locations, source: source).samples
+    }
+
+    func appendCaptureSamples(from locations: [CLLocation], source: LocationSampleSource) throws -> Bool {
+        try appendSamplesReportingChanges(from: locations, source: source).changed
+    }
+
+    private func appendSamplesReportingChanges(
+        from locations: [CLLocation],
+        source: LocationSampleSource
+    ) throws -> (samples: [LocationSample], changed: Bool) {
+        guard !locations.isEmpty else { return ([], false) }
 
         var inserted: [LocationSample] = []
         var newlyInserted: [LocationSample] = []
+        var changedExistingSource = false
         inserted.reserveCapacity(locations.count)
 
         for location in locations {
@@ -1983,7 +1996,11 @@ final class SwiftDataTimelineRepository: TimelineRepository {
             let existing = try findSample(byDedupeKey: dedupeKey)
                 ?? (source.preservesRouteResolution ? nil : findNearbySample(matching: location))
             if let existing {
-                existing.source = Self.preferredSource(existing: existing.source, new: source)
+                let preferredSource = Self.preferredSource(existing: existing.source, new: source)
+                if existing.source != preferredSource {
+                    existing.source = preferredSource
+                    changedExistingSource = true
+                }
                 inserted.append(existing)
                 continue
             }
@@ -1996,9 +2013,12 @@ final class SwiftDataTimelineRepository: TimelineRepository {
             newlyInserted.append(sample)
         }
 
+        let changed = !newlyInserted.isEmpty || changedExistingSource
         if archiveImportSampleKeys == nil {
             try saveIfNeeded()
-            NotificationCenter.default.post(name: .movesLocationSamplesDidChange, object: nil)
+            if changed {
+                NotificationCenter.default.post(name: .movesLocationSamplesDidChange, object: nil)
+            }
         }
         // Live capture no longer writes visited cells: nothing reads them since the Map tab
         // moved to `MapActivityIndex`, and every few seconds of a trip was another write to
@@ -2006,7 +2026,7 @@ final class SwiftDataTimelineRepository: TimelineRepository {
         if !source.isLiveCapture {
             VisitedCellStore.ingest(newlyInserted, in: modelContext)
         }
-        return inserted
+        return (inserted, changed)
     }
 
     @discardableResult
@@ -2913,25 +2933,36 @@ final class SwiftDataTimelineRepository: TimelineRepository {
         // the trip cutoff can turn later fixes from an ongoing stay into a second stop.
         // Read the same fixes for both scopes and apply the cutoff after inferring stays.
         let lookback: TimeInterval = 36 * 60 * 60
-        let evidenceSamples = try samples(from: inferenceStart.addingTimeInterval(-lookback), to: now.addingTimeInterval(60))
-            // History photos can arrive from other people with their original location.
-            .filter { $0.source != .photoLibrary }
-        let storedSamples = Array(evidenceSamples.drop { $0.timestamp < inferenceStart })
-        let inferred = SampleStayInference.stays(
-            from: storedSamples.map { LocationLogPoint(location: $0.asLocation) },
+        let evidenceStart = inferenceStart.addingTimeInterval(-lookback)
+        let evidenceEnd = now.addingTimeInterval(60)
+        let historyPhotoSource = LocationSampleSource.photoLibrary.rawValue
+        let evidenceSamples = try modelContext.fetch(FetchDescriptor<LocationSample>(
+            predicate: #Predicate {
+                $0.timestamp >= evidenceStart && $0.timestamp <= evidenceEnd && $0.sourceRawValue != historyPhotoSource
+            },
+            sortBy: [SortDescriptor(\.timestamp, order: .forward)]
+        ))
+        let storedStart = evidenceSamples.firstIndex { $0.timestamp >= inferenceStart } ?? evidenceSamples.endIndex
+        let storedSamples = Array(evidenceSamples[storedStart...])
+        let evidencePoints = evidenceSamples.map { sample in
+            let accuracy = sample.horizontalAccuracy
+            return LocationLogPoint(latitude: sample.latitude, longitude: sample.longitude,
+                                    horizontalAccuracy: accuracy >= 0 ? accuracy : nil, timestamp: sample.timestamp)
+        }
+        let evidenceStays = SampleStayInference.stays(
+            from: evidencePoints,
             now: now,
             configuration: configuration
-        ).filter { $0.presenceEnd >= windowStart }
+        )
+        let inferred = (storedStart == 0 ? evidenceStays : SampleStayInference.stays(
+            from: Array(evidencePoints[storedStart...]), now: now, configuration: configuration
+        )).filter { $0.presenceEnd >= windowStart }
         // A stay can have started before the usual lookback and still reach the live trip.
         let firstPlace = min(windowStart, inferred.first?.arrivalDate ?? windowStart).addingTimeInterval(-lookback)
         let removedSpans = try removedSpans(since: firstPlace)
         let evidence = StopRebuildEvidence(
             samples: evidenceSamples,
-            inferred: SampleStayInference.stays(
-                from: evidenceSamples.map { LocationLogPoint(location: $0.asLocation) },
-                now: now,
-                configuration: configuration
-            ),
+            inferred: evidenceStays,
             windowStart: windowStart,
             steps: steps
         )
@@ -3119,7 +3150,7 @@ final class SwiftDataTimelineRepository: TimelineRepository {
                      .lastMile, .photoLibrary, .cameraPhoto, .continuous:
                     return false
                 }
-            }.map(\.timestamp).sorted()
+            }.map(\.timestamp)
             self.fixes = samples
                 .filter { $0.source != .visit }
                 .map {
@@ -3129,7 +3160,6 @@ final class SwiftDataTimelineRepository: TimelineRepository {
                         horizontalAccuracy: $0.horizontalAccuracy
                     )
                 }
-                .sorted { $0.timestamp < $1.timestamp }
             self.inferred = inferred
             self.windowStart = windowStart
             self.steps = steps
@@ -3796,13 +3826,11 @@ final class SwiftDataTimelineRepository: TimelineRepository {
 
         let centre = stay.coordinate
         let placeCentre = place.coordinate
-        let left = samples.contains { sample in
-            guard sample.timestamp > gapStart, sample.timestamp < gapEnd else { return false }
+        return samplesStrictlyBetween(gapStart, and: gapEnd, in: samples).contains { sample in
             let fromStay = Self.distanceMeters(from: sample.coordinate, to: centre)
             let fromPlace = Self.distanceMeters(from: sample.coordinate, to: placeCentre)
             return fromStay > Self.stayMatchDistance && fromPlace > Self.stayMatchDistance
         }
-        return left
     }
 
     /// A visit somewhere else between this place and this stop means they are
@@ -4142,13 +4170,20 @@ final class SwiftDataTimelineRepository: TimelineRepository {
         around coordinate: CLLocationCoordinate2D,
         samples: [LocationSample]
     ) -> Bool {
-        let inside = samples.filter { sample in
-            sample.timestamp > start && sample.timestamp < end
-        }
+        let inside = samplesStrictlyBetween(start, and: end, in: samples)
         guard !inside.isEmpty else { return false }
         return inside.allSatisfy { sample in
             Self.distanceMeters(from: sample.coordinate, to: coordinate) <= Self.stayMatchDistance
         }
+    }
+
+    /// The store returns fixes in timestamp order. Look at the gap without walking
+    /// the whole week for every pair of neighbouring stops.
+    private func samplesStrictlyBetween(_ start: Date, and end: Date, in samples: [LocationSample]) -> ArraySlice<LocationSample> {
+        guard start < end else { return [] }
+        let first = samples.partitioningIndex { $0.timestamp > start }
+        let limit = samples.partitioningIndex { $0.timestamp >= end }
+        return samples[first..<limit]
     }
 
     /// Nobody is in two places at once. When stops clearly apart still overlap, a stray
@@ -4286,17 +4321,23 @@ final class SwiftDataTimelineRepository: TimelineRepository {
             guard legEnd.timeIntervalSince(legStart) > 60 else { continue }
             guard legEnd >= start, legStart <= end else { continue }
             let straightLine = Self.distanceMeters(from: origin.coordinate, to: destination.coordinate)
+            let endpointAccuracy = (start: origin.horizontalAccuracy, end: destination.horizontalAccuracy)
             var keptMode: TransportMode?
             var keptDistance: Double?
-            let stored = try findMove(startPlaceID: origin.id, endPlaceID: destination.id)
-            if let existing = try existingConsistentMove(from: origin, to: destination, start: legStart, end: legEnd, now: end) {
+            // The rebuild already has these stops and uses their trips when settling
+            // boundaries. Reuse that relationship instead of querying both endpoint
+            // IDs twice for every pair, including on an unchanged week.
+            let stored = origin.outgoingMoves
+                .filter { !$0.isDeleted && $0.endPlace?.id == destination.id }
+                .min { $0.createdAt < $1.createdAt }
+            if let existing = stored, isConsistentMove(existing, start: legStart, end: legEnd, now: end) {
                 guard !isUserCurated(existing) else { continue }
                 // A trip's times are its stops' times, which follow the fixes. A stale start
                 // or end (kept within the old five-minute tolerance) is how a trip came to
                 // show no duration at all once its stop was trimmed past it.
                 let timesMoved = abs(existing.startDate.timeIntervalSince(legStart)) >= 1
                     || abs(existing.endDate.timeIntervalSince(legEnd)) >= 1
-                switch storedTripRefresh(existing, straightLine: straightLine, samples: samples) {
+                switch storedTripRefresh(existing, straightLine: straightLine, endpointAccuracy: endpointAccuracy, samples: samples) {
                 case .none where timesMoved:
                     keptMode = existing.transportMode
                 case .none:
@@ -4310,7 +4351,7 @@ final class SwiftDataTimelineRepository: TimelineRepository {
             } else if let stored, !isUserCurated(stored),
                       abs(stored.startDate.timeIntervalSince(legStart)) < 1,
                       abs(stored.endDate.timeIntervalSince(legEnd)) < 1,
-                      storedTripRefresh(stored, straightLine: straightLine, samples: samples) == .none {
+                      storedTripRefresh(stored, straightLine: straightLine, endpointAccuracy: endpointAccuracy, samples: samples) == .none {
                 // Only the mode is being retried. A distance a route match or Health refined stays.
                 keptDistance = stored.distanceMeters
             }
@@ -4390,6 +4431,7 @@ final class SwiftDataTimelineRepository: TimelineRepository {
     private func storedTripRefresh(
         _ move: MoveSegment,
         straightLine: CLLocationDistance,
+        endpointAccuracy: (start: CLLocationAccuracy, end: CLLocationAccuracy),
         samples: [LocationSample]
     ) -> StoredTripRefresh {
         let duration = move.endDate.timeIntervalSince(move.startDate)
@@ -4412,42 +4454,36 @@ final class SwiftDataTimelineRepository: TimelineRepository {
             return .mode
         }
         if move.distanceMeters < straightLine * 0.9 - 1 { return .fixesOrDistance }
-        let start = move.startDate
-        let end = move.endDate
         // Strictly inside: a fix at a stop boundary may belong to the trip on either side.
-        // `samples` is sorted by time.
-        var low = 0
-        var high = samples.count
-        while low < high {
-            let mid = (low + high) / 2
-            if samples[mid].timestamp <= start { low = mid + 1 } else { high = mid }
+        let interior = samplesStrictlyBetween(move.startDate, and: move.endDate, in: samples)
+        if move.transportMode == .walking, move.modePartsData == nil, move.permitsAutomaticModeChanges,
+           ImplausibleWalk.contradictsSparseWalk(
+               straightLine: straightLine, duration: duration, stepCount: move.knownStepCount,
+               endpointAccuracy: endpointAccuracy,
+               interiorFixCount: interior.lazy.filter {
+                   (0...SampleStayInference.Configuration().maximumHorizontalAccuracy).contains($0.horizontalAccuracy)
+               }.prefix(OnFootDistanceEstimate.maximumInteriorFixes + 1).count
+           ) {
+            return .mode
         }
-        let unattached = samples[low...].prefix { $0.timestamp < end }.contains { sample in
+        let unattached = interior.contains { sample in
             sample.moveSegment?.persistentModelID != move.persistentModelID
                 && !(sample.moveSegment.map(isUserCurated) ?? false)
         }
         return unattached ? .fixesOrDistance : .none
     }
 
-    private func existingConsistentMove(
-        from origin: VisitPlace,
-        to destination: VisitPlace,
+    private func isConsistentMove(
+        _ move: MoveSegment,
         start: Date,
         end: Date,
         now: Date
-    ) throws -> MoveSegment? {
-        guard let existing = try findMove(startPlaceID: origin.id, endPlaceID: destination.id) else {
-            return nil
-        }
-        if isUserCurated(existing) { return existing }
-        let startDelta = abs(existing.startDate.timeIntervalSince(start))
-        let endDelta = abs(existing.endDate.timeIntervalSince(end))
-        guard startDelta <= 5 * 60, endDelta <= 5 * 60 else { return nil }
-        if existing.transportMode == .unknown,
-           now.timeIntervalSince(existing.endDate) < Self.unknownModeRetryWindow {
-            return nil
-        }
-        return existing
+    ) -> Bool {
+        if isUserCurated(move) { return true }
+        let startDelta = abs(move.startDate.timeIntervalSince(start))
+        let endDelta = abs(move.endDate.timeIntervalSince(end))
+        guard startDelta <= 5 * 60, endDelta <= 5 * 60 else { return false }
+        return move.transportMode != .unknown || now.timeIntervalSince(move.endDate) >= Self.unknownModeRetryWindow
     }
 
     func upsertMove(

@@ -36,11 +36,14 @@ final class CapturePolicyTests: XCTestCase {
 
         let drive = configuration(.balanced, motion: .automotive)
         XCTAssertEqual(drive.distanceFilter, 30)
-        XCTAssertEqual(drive.desiredAccuracy, kCLLocationAccuracyBest)
+        XCTAssertEqual(drive.desiredAccuracy, kCLLocationAccuracyNearestTenMeters)
         XCTAssertEqual(drive.activityType, .automotiveNavigation)
-        XCTAssertGreaterThanOrEqual(drive.minimumInterval, 4)
+        XCTAssertEqual(drive.minimumInterval, 5)
 
-        XCTAssertEqual(configuration(.balanced, motion: .cycling).distanceFilter, 15)
+        let ride = configuration(.balanced, motion: .cycling)
+        XCTAssertEqual(ride.distanceFilter, 15)
+        XCTAssertEqual(ride.desiredAccuracy, kCLLocationAccuracyNearestTenMeters)
+        XCTAssertEqual(ride.minimumInterval, 5)
         XCTAssertEqual(configuration(.balanced, motion: .unknown).distanceFilter, 20)
     }
 
@@ -81,6 +84,77 @@ final class CapturePolicyTests: XCTestCase {
             XCTAssertEqual(configuration(.balanced, phase: .settled, energy: energy).mode, .lowPower)
         }
         XCTAssertEqual(configuration(.balanced, motion: .walking, energy: charging).distanceFilter, 10)
+    }
+
+    func testLowPowerBalancedWalkTriesCheaperLocationOnlyWithGoodFixes() {
+        let energy = CaptureEnergyState(isLowPowerModeEnabled: true, batteryLevel: 0.15, isCharging: false)
+        let walk = configuration(.balanced, motion: .walking, energy: energy)
+        var accuracy = BalancedWalkingAccuracy()
+        func request(at second: TimeInterval) -> CaptureConfiguration {
+            accuracy.apply(to: walk, level: .balanced, energy: energy, tripStartedAt: start,
+                           now: start.addingTimeInterval(second))
+        }
+        func deliver(_ meters: CLLocationAccuracy, at second: TimeInterval, age: TimeInterval = 0) {
+            let now = start.addingTimeInterval(second)
+            accuracy.observe([fix(metersEast: second, at: now.addingTimeInterval(-age), accuracy: meters)], now: now)
+        }
+
+        deliver(12, at: 58)
+        XCTAssertEqual(request(at: 59), walk)
+        let cheaper = request(at: 60)
+        XCTAssertEqual(cheaper.desiredAccuracy, kCLLocationAccuracyHundredMeters)
+        XCTAssertEqual(cheaper.systemDistanceFilter, kCLDistanceFilterNone)
+        XCTAssertEqual(cheaper.minimumInterval, walk.minimumInterval)
+        XCTAssertFalse(cheaper.showsLocationIndicator)
+
+        deliver(35, at: 71)
+        XCTAssertEqual(request(at: 85), cheaper)
+        deliver(80, at: 90)
+        deliver(12, at: 90, age: 18)
+        XCTAssertTrue(accuracy.needsRecovery(now: start.addingTimeInterval(91)))
+        XCTAssertEqual(request(at: 91), walk)
+        deliver(12, at: 95)
+        XCTAssertEqual(request(at: 95), walk)
+
+        accuracy = BalancedWalkingAccuracy()
+        XCTAssertEqual(request(at: 120), walk)
+        deliver(12, at: 120)
+        XCTAssertEqual(request(at: 120), cheaper)
+    }
+
+    func testLowerWalkingAccuracyRespectsOtherModesAndAvailablePower() {
+        let energy = CaptureEnergyState(isLowPowerModeEnabled: true, batteryLevel: 0.15, isCharging: false)
+        let now = start.addingTimeInterval(120)
+        var accuracy = BalancedWalkingAccuracy()
+        accuracy.observe([fix(metersEast: 100, at: now, accuracy: 15)], now: now)
+        let configurations: [(CaptureDetailLevel, CaptureEnergyState, CaptureConfiguration)] = [
+            (.balanced, .unconstrained, configuration(.balanced, motion: .walking)),
+            (.balanced, energy, configuration(.balanced, motion: .automotive, energy: energy)),
+            (.balanced, energy, configuration(.balanced, phase: .settled, energy: energy)),
+            (.balanced, energy, CapturePolicy.routeTracking),
+            (.detailed, energy, configuration(.detailed, motion: .walking, energy: energy)),
+            (.batterySaver, energy, CapturePolicy.lastMile)
+        ]
+        for (level, energy, configuration) in configurations {
+            XCTAssertEqual(accuracy.apply(to: configuration, level: level, energy: energy,
+                                          tripStartedAt: start, now: now), configuration)
+        }
+    }
+
+    func testDepartureRegistrationWaitsForAcknowledgmentAndRetriesAfterFailure() {
+        let now = ContinuousClock.now
+        var registration = DepartureRegionRegistration()
+        XCTAssertTrue(registration.begin(at: now))
+        XCTAssertFalse(registration.begin(at: now.advanced(by: .seconds(1))))
+        XCTAssertTrue(registration.begin(at: now.advanced(by: .seconds(30))), "An unanswered registration can retry")
+
+        let failedAt = now.advanced(by: .seconds(31))
+        registration.failed(at: failedAt)
+        XCTAssertFalse(registration.begin(at: failedAt.advanced(by: .seconds(299))))
+        XCTAssertTrue(registration.begin(at: failedAt.advanced(by: .seconds(300))))
+
+        registration.reset()
+        XCTAssertTrue(registration.begin(at: failedAt.advanced(by: .seconds(301))), "A new settled anchor gets its own attempt")
     }
 
     /// Past incident: with a distance filter on the session, iOS suspended the app during
@@ -142,13 +216,33 @@ final class CapturePolicyTests: XCTestCase {
         XCTAssertTrue(CapturePolicy.routeTracking.showsLocationIndicator)
     }
 
-    func testSettledKeepsACoarseSessionAndBatterySaverKeepsTheOriginalBehaviour() {
+    func testAutomaticTripModesRestWithADepartureWakeAndResumeStandardUpdates() {
+        for level in [CaptureDetailLevel.balanced, .detailed] {
+            let resting = configuration(level, phase: .settled, canWakeForDeparture: true)
+            XCTAssertEqual(resting, CapturePolicy.lowPower)
+            XCTAssertFalse(resting.usesStandardLocationUpdates)
+            XCTAssertFalse(resting.showsLocationIndicator)
+
+            var machine = CaptureStateMachine(level: level, isListening: true, departureAnchor: anchor(), now: start)
+            XCTAssertEqual(machine.handleWake(.regionExit, location: nil, now: start), .startedMoving(.regionExit))
+            let trip = configuration(level, phase: machine.phase, canWakeForDeparture: true)
+            XCTAssertEqual(trip.mode, .continuous)
+            XCTAssertTrue(trip.usesStandardLocationUpdates)
+            XCTAssertEqual(trip.systemDistanceFilter, kCLDistanceFilterNone)
+            XCTAssertFalse(trip.showsLocationIndicator)
+        }
+    }
+
+    func testSettledKeepsACoarseSessionWithoutADepartureWake() {
         let watch = configuration(.balanced, phase: .settled)
         XCTAssertEqual(watch.mode, .departureWatch)
         XCTAssertEqual(watch.desiredAccuracy, kCLLocationAccuracyHundredMeters)
         XCTAssertGreaterThanOrEqual(watch.distanceFilter, 50)
         XCTAssertFalse(watch.pausesLocationUpdatesAutomatically, "Paused updates do not reliably resume")
+        XCTAssertEqual(configuration(.detailed, phase: .settled), watch)
+    }
 
+    func testBatterySaverKeepsTheOriginalBehaviour() {
         let saver = configuration(.batterySaver, phase: .moving, motion: .walking)
         XCTAssertEqual(saver, CapturePolicy.lowPower)
         XCTAssertEqual(saver.desiredAccuracy, kCLLocationAccuracyHundredMeters)
@@ -527,7 +621,8 @@ final class CapturePolicyTests: XCTestCase {
         phase: CaptureStateMachine.Phase = .moving,
         motion: CaptureMotionState = .unknown,
         speed: CLLocationSpeed? = nil,
-        energy: CaptureEnergyState = .unconstrained
+        energy: CaptureEnergyState = .unconstrained,
+        canWakeForDeparture: Bool = false
     ) -> CaptureConfiguration {
         CapturePolicy.configuration(
             level: level,
@@ -535,7 +630,8 @@ final class CapturePolicyTests: XCTestCase {
             motion: motion,
             recentSpeed: speed,
             energy: energy,
-            isRouteTrackingActive: false
+            isRouteTrackingActive: false,
+            canWakeForDeparture: canWakeForDeparture
         )
     }
 

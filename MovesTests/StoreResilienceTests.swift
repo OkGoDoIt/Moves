@@ -1,3 +1,4 @@
+import BackgroundTasks
 import CoreLocation
 import SQLite3
 import SwiftData
@@ -8,6 +9,27 @@ import XCTest
 /// reader racing the reconciler, and a schema change opening existing history.
 @MainActor
 final class StoreResilienceTests: XCTestCase {
+    func testReopeningTheAppLeavesAnEligibleMaintenanceRequestInPlace() throws {
+        let identifier = "test.moves.maintenance"
+        let firstDate = Date(timeIntervalSince1970: 1_800_000_000)
+        let pending = BGProcessingTaskRequest(identifier: identifier)
+        pending.earliestBeginDate = firstDate
+        pending.requiresExternalPower = true
+
+        let reopening = BackgroundProcessingSchedule(
+            identifier: identifier,
+            earliestBeginDate: firstDate.addingTimeInterval(6 * 60 * 60),
+            requiresExternalPower: true
+        )
+        XCTAssertNil(reopening.requestToSubmit(given: [pending]))
+        XCTAssertEqual(reopening.requestToSubmit(given: [])?.earliestBeginDate, reopening.earliestBeginDate)
+
+        pending.requiresExternalPower = false
+        let updated = try XCTUnwrap(reopening.requestToSubmit(given: [pending]))
+        XCTAssertTrue(updated.requiresExternalPower)
+        XCTAssertEqual(updated.earliestBeginDate, firstDate)
+    }
+
     func testAutomaticModeCleanupAndUndoPreserveRealStore() throws {
         let backup = try Self.latestDeviceBackup()
         let directory = try makeTemporaryDirectory()

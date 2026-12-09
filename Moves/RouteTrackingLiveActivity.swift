@@ -7,7 +7,8 @@ final class RouteTrackingLiveActivityCoordinator {
     private var lastLocation: CLLocation?
     private var distanceMeters: CLLocationDistance = 0
     private var sampleCount = 0
-    private var lastPublishedAt: Date?
+    private var lastPublishedAt: ContinuousClock.Instant?
+    private var trackingStartedAt: Date?
     private var colorAssetName = "MovesTransportWalking"
     private var symbolName = "figure.walk"
 
@@ -20,11 +21,17 @@ final class RouteTrackingLiveActivityCoordinator {
         let existing = Activity<MovesRouteTrackingAttributes>.activities.first
         if let existing,
            abs(existing.attributes.startedAt.timeIntervalSince(startedAt)) < 1 {
-            distanceMeters = existing.content.state.distanceMeters
-            sampleCount = existing.content.state.sampleCount
-            colorAssetName = existing.content.state.colorAssetName
-            symbolName = existing.content.state.symbolName
-            await publish(on: existing, endsAt: endsAt)
+            if trackingStartedAt != startedAt {
+                trackingStartedAt = startedAt
+                distanceMeters = existing.content.state.distanceMeters
+                sampleCount = existing.content.state.sampleCount
+                colorAssetName = existing.content.state.colorAssetName
+                symbolName = existing.content.state.symbolName
+                lastPublishedAt = .now
+            }
+            if existing.content.state.endsAt != endsAt {
+                await publish(on: existing, endsAt: endsAt)
+            }
             return
         }
 
@@ -51,6 +58,7 @@ final class RouteTrackingLiveActivityCoordinator {
                 pushType: nil,
                 style: .standard
             )
+            trackingStartedAt = startedAt
             lastPublishedAt = .now
         } catch {
             // Tracking remains functional if Live Activities are unavailable.
@@ -71,15 +79,10 @@ final class RouteTrackingLiveActivityCoordinator {
             sampleCount += 1
         }
 
-        if let mode {
-            apply(mode)
-        } else if !locations.isEmpty {
-            apply(CoreMotionTransportClassifier.inferredMode(from: locations))
-        }
-
-        let now = Date.now
-        guard lastPublishedAt.map({ now.timeIntervalSince($0) >= 15 }) ?? true else { return }
+        let now = ContinuousClock.now
+        guard lastPublishedAt.map({ now - $0 >= .seconds(15) }) ?? true else { return }
         guard let activity = Activity<MovesRouteTrackingAttributes>.activities.first else { return }
+        apply(mode ?? CoreMotionTransportClassifier.inferredMode(from: locations))
         await publish(on: activity, endsAt: endsAt)
     }
 
@@ -104,6 +107,7 @@ final class RouteTrackingLiveActivityCoordinator {
         distanceMeters = 0
         sampleCount = 0
         lastPublishedAt = nil
+        trackingStartedAt = nil
         colorAssetName = "MovesTransportWalking"
         symbolName = "figure.walk"
     }
@@ -132,7 +136,7 @@ final class RouteTrackingLiveActivityCoordinator {
             colorAssetName: colorAssetName,
             symbolName: symbolName
         )
-        await activity.update(ActivityContent(state: state, staleDate: endsAt))
         lastPublishedAt = .now
+        await activity.update(ActivityContent(state: state, staleDate: endsAt))
     }
 }

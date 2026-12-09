@@ -197,12 +197,6 @@ struct ExportSettingsPage: View {
                 isShowingDailyBackupMessage = true
             }
         }
-        .onChange(of: dailyBackupFormat) { _, _ in
-            DailyTimelineBackup.scheduleNextRun()
-        }
-        .onChange(of: dailyBackupUsesMonthlyFolders) { _, _ in
-            DailyTimelineBackup.scheduleNextRun()
-        }
         .alert("Export", isPresented: $isShowingExportMessage) {
             Button("OK", role: .cancel) {}
         } message: {

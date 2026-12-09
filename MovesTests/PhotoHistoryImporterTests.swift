@@ -713,6 +713,20 @@ final class PhotoHistoryImporterTests: XCTestCase {
         XCTAssertFalse(gate.shouldLook(trigger: .library, token: before))
     }
 
+    func testRecentPhotoAttemptsShareCooldownAcrossSources() {
+        var gate = PhotoRecentPassGate()
+        XCTAssertEqual(gate.delayBeforeAttempt(trigger: .library, now: epoch), 0)
+        gate.recordAttempt(at: epoch)
+        let shortlyAfter = epoch.addingTimeInterval(12)
+        XCTAssertEqual(gate.delayBeforeAttempt(trigger: .library, now: shortlyAfter), 168)
+        XCTAssertEqual(gate.delayBeforeAttempt(trigger: .newFixes, now: shortlyAfter), 168)
+        XCTAssertEqual(gate.delayBeforeAttempt(trigger: .access, now: shortlyAfter), 0)
+        gate.recordAttempt(at: shortlyAfter)
+        XCTAssertEqual(gate.delayBeforeAttempt(trigger: .newFixes, now: epoch.addingTimeInterval(180)), 12)
+        XCTAssertEqual(gate.delayBeforeAttempt(trigger: .library, now: epoch.addingTimeInterval(192)), 0)
+        XCTAssertEqual(gate.delayBeforeAttempt(trigger: .library, now: epoch), 0, "The clock moved back")
+    }
+
     // MARK: - Whose phone took it
 
     func testLedgerSeparatesTwoPhonesByTheirFileCounters() {
