@@ -113,3 +113,25 @@ Not inspected: a small phone, landscape, the iOS 27.1 arrangement layout, and da
 appearance; one simulator was shared with other sessions. The Name field cuts off a
 long name at the largest text sizes, as it did before. Evidence is under
 `docs/qa/2026-12-02-visit-naming/`.
+
+## December 10 record: a start nobody sees (build 104)
+
+Build 104 builds no timeline for a process iOS started in the background, and shows the
+location dot only while Moves is in front. Inspected on a temporary iPhone 18 Pro
+simulator (iOS 27.0) with demo history; a background start was stood in for with
+`SIMCTL_CHILD_MOVES_START_UNSEEN=1`:
+
+| Flow | Observed result |
+|---|---|
+| Normal launch | Timeline and day map appear as in build 103; the launch log has no "timeline waits" line. |
+| Unseen start | The launch screen's green and logo, nothing else; the process held 24 MB. |
+| Unseen start, another app, back to Moves | Timeline built at once; day paging, Places, and Map all worked. |
+| Location allowed, in front | Location dot on the day map and on the Map tab. |
+| Away and back | The dot returned on the day map; no errors logged. |
+
+Not inspected: a real background start on the phone (iOS refuses to launch while the
+phone is locked), a small phone, landscape, larger text, and dark appearance; nothing in
+those layouts changed. Seen and left alone, since build 103 does the same: after a
+simulator reboot the demo data arrives late and today's page stays on "Nothing recorded
+yet" until the day is changed, because the demo seeder adds a second row for today.
+Evidence is under `docs/qa/2026-12-10-background-start/`.
