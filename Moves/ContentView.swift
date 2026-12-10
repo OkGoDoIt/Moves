@@ -978,7 +978,7 @@ struct ContentView: View {
                 try await Task.sleep(for: .seconds(1))
                 // The whole history is read, fingerprinted, and compared off the main actor;
                 // an unchanged index costs the main thread nothing.
-                let built = try await importWorkerValue(Task.detached(priority: .utility) { () throws -> (entities: [VisitedPlaceEntity], signature: Int)? in
+                let built = try await importWorkerValue(Task.detached(priority: .utility) { () throws -> (entities: [VisitedPlaceEntity], signature: UInt64)? in
                     let context = ModelContext(container)
                     var entities: [VisitedPlaceEntity] = []
                     var query = FetchDescriptor<VisitPlace>.live(sortBy: [SortDescriptor(\.arrivalDate)])
@@ -997,13 +997,7 @@ struct ContentView: View {
                         if count < 500 { break }
                         offset += count
                     }
-                    var hasher = Hasher()
-                    for entity in entities {
-                        hasher.combine(entity.id)
-                        hasher.combine(entity.name)
-                        hasher.combine(entity.visitedAt)
-                    }
-                    let signature = hasher.finalize()
+                    let signature = SpotlightIndexMemo.signature(of: entities)
                     return signature == lastSignature ? nil : (entities, signature)
                 })
                 try Task.checkCancellation()
@@ -2095,10 +2089,44 @@ private struct RequestedMoveDetailView: View {
     }
 }
 
-/// The fingerprint of what Spotlight last indexed.
+/// The fingerprint of what Spotlight last indexed, kept between launches.
+///
+/// It used to live only in memory, and `Hasher` is seeded differently in every process, so
+/// the first open of every process deleted and re-donated every stay (23,000 on Roger's
+/// phone), and Spotlight re-indexed them all.
 @MainActor
 final class SpotlightIndexMemo {
-    var signature: Int?
+    static let defaultsKey = "Moves.spotlight.indexSignature"
+    private let defaults: UserDefaults
+
+    init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
+    }
+
+    var signature: UInt64? {
+        get { (defaults.object(forKey: Self.defaultsKey) as? NSNumber)?.uint64Value }
+        set { defaults.set(newValue.map { NSNumber(value: $0) }, forKey: Self.defaultsKey) }
+    }
+
+    /// FNV-1a over each stay's id, name, and visit time: the same history gives the same
+    /// value in every process.
+    nonisolated static func signature(of entities: [VisitedPlaceEntity]) -> UInt64 {
+        var hash: UInt64 = 0xcbf2_9ce4_8422_2325
+        func mix<S: Sequence>(_ bytes: S) where S.Element == UInt8 {
+            for byte in bytes {
+                hash ^= UInt64(byte)
+                hash = hash &* 0x0000_0100_0000_01b3
+            }
+        }
+        for entity in entities {
+            mix(entity.id.utf8)
+            mix(CollectionOfOne(0))
+            mix(entity.name.utf8)
+            mix(CollectionOfOne(0))
+            withUnsafeBytes(of: entity.visitedAt.timeIntervalSinceReferenceDate.bitPattern.littleEndian) { mix($0) }
+        }
+        return hash
+    }
 }
 
 /// Whether a save changed a visit or a learned place. Location batches don't, so Spotlight

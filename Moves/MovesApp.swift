@@ -27,6 +27,7 @@ final class MovesAppDelegate: NSObject, UIApplicationDelegate, UNUserNotificatio
         PhotoHistoryBackgroundTask.register()
         DurableImportQueue.registerBackgroundTask()
         MapTileBackgroundTask.register()
+        ICloudSyncBackgroundTask.register()
         return true
     }
 
@@ -50,6 +51,8 @@ struct MovesApp: App {
     private static let cloudKitContainerIdentifier = MovesAppIdentity.cloudKitContainerIdentifier
     private static var processContainer: ModelContainer?
     static private(set) var privateMirrorIsActive: Bool?
+    /// The mirror is allowed, but this process started off the charger and runs without it.
+    static private(set) var privateMirrorWaitsForCharger = false
     @State private var startup: Result<MovesRuntime, Error>
 
     init() {
@@ -149,8 +152,11 @@ struct MovesApp: App {
             cloudKitDatabase: .none
         )
         let allowsMirror = allowsCloudKitContainer()
+        // iCloud sync runs only in a process that starts on the charger and Wi-Fi, out of Low
+        // Power Mode, and not soon after the last sync (see ICloudSyncSchedule).
+        let mirrors = allowsMirror && ICloudSyncSchedule.mirrorsThisProcess()
         let cloudKitDatabase: ModelConfiguration.CloudKitDatabase =
-            allowsMirror ? .private(Self.cloudKitContainerIdentifier) : .none
+            mirrors ? .private(Self.cloudKitContainerIdentifier) : .none
         do {
             let container = try ModelContainer(
                 for: schema,
@@ -159,10 +165,13 @@ struct MovesApp: App {
                     cacheConfiguration,
                 ]
             )
-            privateMirrorIsActive = allowsMirror
+            privateMirrorIsActive = mirrors
+            privateMirrorWaitsForCharger = allowsMirror && !mirrors
+            LaunchLog.mark(mirrors ? "iCloud sync on: charging on Wi-Fi" : allowsMirror ? "iCloud sync waits for the charger and Wi-Fi" : "iCloud sync not available")
             return container
         } catch {
             privateMirrorIsActive = false
+            privateMirrorWaitsForCharger = false
             // A local-only store still records today's timeline, which beats refusing
             // to launch.
             return try ModelContainer(
@@ -391,6 +400,7 @@ private struct MovesRunningContent: View {
                 owesReturnWork = true
                 Task(priority: .utility) { await PlaceGeocodeBackfill.stopForegroundTrickle() }
                 MapTileBackgroundTask.schedule()
+                ICloudSyncBackgroundTask.schedule()
             }
             if newPhase == .active, owesReturnWork {
                 owesReturnWork = false

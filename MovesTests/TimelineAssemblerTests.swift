@@ -1962,6 +1962,29 @@ final class TimelineAssemblerTests: XCTestCase {
         XCTAssertFalse(attributes.contentDescription?.contains("52.52") ?? true)
     }
 
+    /// The Spotlight fingerprint is the same in every process and kept between launches, so a
+    /// relaunch with unchanged stays does not re-donate them all; a rename does.
+    @MainActor
+    func testSpotlightFingerprintSurvivesARelaunchAndFollowsARename() throws {
+        let arrival = Date(timeIntervalSince1970: 1_800_000_000)
+        let place = VisitPlace(
+            arrivalDate: arrival, departureDate: arrival.addingTimeInterval(1800),
+            latitude: 52.52, longitude: 13.405, horizontalAccuracy: 15, userLabel: "Office"
+        )
+        let entities = [VisitedPlaceEntity(place: place)]
+        // FNV-1a gives a fixed value for fixed input, unlike `Hasher`.
+        XCTAssertEqual(SpotlightIndexMemo.signature(of: entities), SpotlightIndexMemo.signature(of: [VisitedPlaceEntity(place: place)]))
+
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: "SpotlightIndexMemoTests"))
+        defaults.removePersistentDomain(forName: "SpotlightIndexMemoTests")
+        SpotlightIndexMemo(defaults: defaults).signature = SpotlightIndexMemo.signature(of: entities)
+        XCTAssertEqual(SpotlightIndexMemo(defaults: defaults).signature, SpotlightIndexMemo.signature(of: entities))
+
+        place.userLabel = "Studio"
+        XCTAssertNotEqual(SpotlightIndexMemo.signature(of: [VisitedPlaceEntity(place: place)]), SpotlightIndexMemo.signature(of: entities))
+        defaults.removePersistentDomain(forName: "SpotlightIndexMemoTests")
+    }
+
     private func makeInMemoryContainer() throws -> ModelContainer {
         let schema = Schema(MovesTimelineSchema.models)
 

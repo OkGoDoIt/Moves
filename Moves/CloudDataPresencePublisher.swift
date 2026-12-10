@@ -1,8 +1,11 @@
+import BackgroundTasks
 import CloudDataPresence
 import CloudKit
 import Combine
 import CoreData
 import Foundation
+import Network
+import os
 import SwiftData
 import SwiftUI
 
@@ -21,6 +24,8 @@ final class MovesMirrorEventBuffer: @unchecked Sendable {
     private let lock = NSLock()
     private var entries: [Entry] = []
     private var observer: NSObjectProtocol?
+    private var running: Set<UUID> = []
+    private var lastEventAt = Date()
     private init() {
         observer = NotificationCenter.default.addObserver(
             forName: NSPersistentCloudKitContainer.eventChangedNotification, object: nil, queue: nil
@@ -36,14 +41,151 @@ final class MovesMirrorEventBuffer: @unchecked Sendable {
         lock.lock()
         entries.append(entry)
         if entries.count > 128 { entries.removeFirst(entries.count - 128) }
+        lastEventAt = Date()
+        if entry.endDate == nil { running.insert(entry.id) } else { running.remove(entry.id) }
         lock.unlock()
         NotificationCenter.default.post(name: Self.didReceive, object: nil)
+    }
+
+    /// Waits until no import or upload is running and none has started for `quietPeriod`.
+    /// - Returns: Whether the mirror went quiet before `limit` or cancellation.
+    func waitUntilQuiet(for quietPeriod: Duration, atMost limit: Duration) async -> Bool {
+        let deadline = ContinuousClock.now + limit
+        let quietSeconds = Double(quietPeriod.components.seconds)
+        while ContinuousClock.now < deadline, !Task.isCancelled {
+            lock.lock()
+            let isQuiet = running.isEmpty && Date().timeIntervalSince(lastEventAt) >= quietSeconds
+            lock.unlock()
+            if isQuiet { return true }
+            try? await Task.sleep(for: .seconds(15))
+        }
+        return false
     }
     func drain() -> [Entry] {
         lock.lock(); defer { lock.unlock() }
         let result = entries
         entries.removeAll(keepingCapacity: true)
         return result
+    }
+}
+
+/// When the timeline mirrors to iCloud.
+///
+/// The mirror was most of Moves' energy on battery (Dec 2026, build 106): every row carries
+/// about 3 KB of sync metadata (1.57 GB in a 1.8 GB store), every save during a trip
+/// started an upload, and imports or uploads that iOS cut off in the background started over
+/// and rewrote gigabytes. Roger's rule: sync is low priority, once or twice a day during
+/// downtime, on the charger and Wi-Fi, never in Low Power Mode. A process that starts under
+/// those conditions, more than `minimumInterval` after the last sync, opens the store with
+/// the mirror; any other opens it local-only. `ICloudSyncBackgroundTask` asks iOS for such a
+/// launch while the phone charges, usually overnight. The store keeps its change history
+/// either way, so the next mirrored launch uploads everything made in between.
+enum ICloudSyncSchedule {
+    static let minimumInterval: TimeInterval = 8 * 60 * 60
+    /// When a mirrored process last saw the mirror finish its work and go quiet. Unlike the
+    /// status screen's last sync, a quick import at launch does not count: the uploads it
+    /// owes may still be running when iOS ends the process.
+    static let lastSyncedAtKey = "moves.iCloud.lastCompleteSyncAt"
+
+    struct Conditions: Equatable {
+        var isCharging: Bool
+        var isLowPowerMode: Bool
+        var isOnWiFi: Bool
+        var lastSyncedAt: Date?
+    }
+
+    static func shouldMirror(_ conditions: Conditions, now: Date) -> Bool {
+        guard conditions.isCharging, !conditions.isLowPowerMode, conditions.isOnWiFi else { return false }
+        guard let lastSyncedAt = conditions.lastSyncedAt else { return true }
+        return now.timeIntervalSince(lastSyncedAt) >= minimumInterval
+    }
+
+    /// Decided once, when the store opens.
+    @MainActor
+    static func mirrorsThisProcess(now: Date = .now, device: UIDevice = .current, defaults: UserDefaults = .standard) -> Bool {
+        device.isBatteryMonitoringEnabled = true
+        let isCharging = isCharging(device.batteryState)
+        let isLowPowerMode = ProcessInfo.processInfo.isLowPowerModeEnabled
+        // The network is only asked when the rest already allows a sync.
+        let conditions = Conditions(
+            isCharging: isCharging,
+            isLowPowerMode: isLowPowerMode,
+            isOnWiFi: isCharging && !isLowPowerMode && currentPathIsWiFi(),
+            lastSyncedAt: defaults.object(forKey: lastSyncedAtKey) as? Date
+        )
+        return shouldMirror(conditions, now: now)
+    }
+
+    static func isCharging(_ state: UIDevice.BatteryState) -> Bool {
+        switch state {
+        case .charging, .full: return true
+        case .unplugged, .unknown: return false
+        @unknown default: return false
+        }
+    }
+
+    /// The first path update arrives within milliseconds; a quarter second is the most the
+    /// store open waits for it.
+    private static func currentPathIsWiFi() -> Bool {
+        let monitor = NWPathMonitor()
+        let answered = DispatchSemaphore(value: 0)
+        let isWiFi = OSAllocatedUnfairLock(initialState: false)
+        monitor.pathUpdateHandler = { path in
+            isWiFi.withLock { $0 = path.status == .satisfied && path.usesInterfaceType(.wifi) && !path.isExpensive }
+            answered.signal()
+        }
+        monitor.start(queue: DispatchQueue(label: "Moves.iCloudSync.path"))
+        _ = answered.wait(timeout: .now() + 0.25)
+        monitor.cancel()
+        return isWiFi.withLock { $0 }
+    }
+}
+
+/// Asks iOS to start Moves on the charger with a network, during downtime, so the store opens
+/// with the iCloud mirror, and keeps the process up until the mirror has gone quiet.
+enum ICloudSyncBackgroundTask {
+    /// Must stay in sync with `BGTaskSchedulerPermittedIdentifiers` in `Info.plist`,
+    /// which declares it as `$(PRODUCT_BUNDLE_IDENTIFIER).iCloudSync`.
+    static let taskIdentifier = "\(MovesAppIdentity.bundleIdentifier).iCloudSync"
+    private static let log = Logger(subsystem: MovesAppIdentity.bundleIdentifier, category: "iCloudSync")
+
+    static func register() {
+        BGTaskScheduler.shared.register(forTaskWithIdentifier: taskIdentifier, using: nil) { task in
+            handle(task as! BGProcessingTask)
+        }
+    }
+
+    @discardableResult
+    static func schedule(earliestBeginDate: Date? = nil) -> Task<Void, Never> {
+        BackgroundProcessingSchedule(
+            identifier: taskIdentifier,
+            earliestBeginDate: earliestBeginDate,
+            requiresExternalPower: true,
+            requiresNetworkConnectivity: true
+        ).ensureScheduled(when: {
+            MovesCloudKitAvailability.allowsPrivateMirror || MovesCloudKitAvailability.waitsForCharger
+        })
+    }
+
+    private static func handle(_ task: BGProcessingTask) {
+        let work = Task { @MainActor in
+            _ = try? MovesApp.sharedContainer()
+            guard MovesApp.privateMirrorIsActive == true else {
+                // This process opened its store local-only: it started off the charger, on
+                // cellular, in Low Power Mode, or soon after the last sync. A later launch syncs.
+                log.notice("iCloud sync task: this process is local-only; asking again later")
+                await schedule(earliestBeginDate: .now.addingTimeInterval(60 * 60)).value
+                task.setTaskCompleted(success: false)
+                return
+            }
+            log.notice("iCloud sync task: waiting for the mirror to go quiet")
+            let quiet = await MovesMirrorEventBuffer.shared.waitUntilQuiet(for: .seconds(90), atMost: .seconds(25 * 60))
+            log.notice("iCloud sync task: \(quiet ? "mirror quiet" : "stopped before the mirror was quiet", privacy: .public)")
+            if quiet { UserDefaults.standard.set(Date(), forKey: ICloudSyncSchedule.lastSyncedAtKey) }
+            await schedule(earliestBeginDate: .now.addingTimeInterval(ICloudSyncSchedule.minimumInterval)).value
+            task.setTaskCompleted(success: quiet)
+        }
+        task.expirationHandler = { work.cancel() }
     }
 }
 
@@ -63,6 +205,12 @@ enum MovesCloudKitAvailability {
     static var allowsPrivateMirror: Bool {
         if isSimulator { return false }
         return MovesApp.privateMirrorIsActive ?? MovesApp.allowsCloudKitContainer()
+    }
+
+    /// Mirroring is allowed, but this process started off the charger.
+    static var waitsForCharger: Bool {
+        if isSimulator { return false }
+        return MovesApp.privateMirrorWaitsForCharger
     }
 }
 
@@ -185,15 +333,19 @@ struct MovesICloudSyncState: Equatable {
 enum MovesICloudStatus: Equatable {
     case simulatorLocalOnly
     case localOnly
+    /// Syncs, but only in a process that started on the charger; this one did not.
+    case waitingForCharger(lastSyncedAt: Date?)
     case privateICloud(MovesICloudSyncState)
 
     static func resolve(
         allowsPrivateMirror: Bool,
         isSimulator: Bool,
+        waitsForCharger: Bool = false,
         sync: MovesICloudSyncState
     ) -> MovesICloudStatus {
         if isSimulator { return .simulatorLocalOnly }
         if allowsPrivateMirror { return .privateICloud(sync) }
+        if waitsForCharger { return .waitingForCharger(lastSyncedAt: sync.lastSyncedAt) }
         return .localOnly
     }
 
@@ -201,7 +353,7 @@ enum MovesICloudStatus: Equatable {
         switch self {
         case .simulatorLocalOnly, .localOnly:
             return String(localized: "On this iPhone")
-        case .privateICloud:
+        case .privateICloud, .waitingForCharger:
             return String(localized: "Private iCloud")
         }
     }
@@ -210,6 +362,8 @@ enum MovesICloudStatus: Equatable {
         switch self {
         case .simulatorLocalOnly, .localOnly:
             return "iphone"
+        case .waitingForCharger(let lastSyncedAt):
+            return lastSyncedAt == nil ? "icloud" : "checkmark.icloud"
         case .privateICloud(let sync):
             switch sync.problem {
             case .signedOut:
@@ -235,6 +389,13 @@ enum MovesICloudStatus: Equatable {
             return String(localized: "This simulator keeps your timeline on this device. Daily Backup can still copy yesterday to iCloud Drive.")
         case .localOnly:
             return String(localized: "This install keeps your timeline on this iPhone. It isn’t mirroring to iCloud. Daily Backup can still copy yesterday to iCloud Drive.")
+        case .waitingForCharger(let lastSyncedAt):
+            return [
+                String(localized: "Syncs while your iPhone charges on Wi-Fi."),
+                lastSyncedAt.map { Self.lastSyncedPhrase(for: $0, now: now) },
+            ]
+            .compactMap { $0 }
+            .joined(separator: " ")
         case .privateICloud(let sync):
             switch sync.problem {
             case .signedOut:
@@ -303,6 +464,7 @@ final class MovesCloudDataPresencePublisher: ObservableObject {
         self.status = MovesICloudStatus.resolve(
             allowsPrivateMirror: MovesCloudKitAvailability.allowsPrivateMirror,
             isSimulator: MovesCloudKitAvailability.isSimulator,
+            waitsForCharger: MovesCloudKitAvailability.waitsForCharger,
             sync: sync
         )
         guard MovesCloudKitAvailability.allowsPrivateMirror else { return }
@@ -352,11 +514,15 @@ final class MovesCloudDataPresencePublisher: ObservableObject {
     }
 
     private func publishStatus() {
-        status = MovesICloudStatus.resolve(
+        let status = MovesICloudStatus.resolve(
             allowsPrivateMirror: MovesCloudKitAvailability.allowsPrivateMirror,
             isSimulator: MovesCloudKitAvailability.isSimulator,
+            waitsForCharger: MovesCloudKitAvailability.waitsForCharger,
             sync: syncState
         )
+        // Every mirror event lands here; views that observe this object re-render only
+        // when what they show has changed.
+        if status != self.status { self.status = status }
     }
 
     func publishNow() async {

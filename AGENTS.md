@@ -111,7 +111,7 @@ Optional: `DEVICE_UDID=... ./Scripts/install-iphone.sh`.
 | Timeline lookup / schema upgrade | `Moves/TimelineLocator.swift`, `Moves/TimelineSchemaUpgrader.swift` (version 10; a new step reports progress to `TimelineUpgradeProgress`) |
 | Route rendering / speed shading | `Moves/RouteRendering.swift`, `Moves/SpeedProfileBuilder.swift` |
 | Settings, export, integrations | `Moves/MovesSettingsView.swift`, `Moves/DawarichSync.swift`, `Moves/WebhookSync.swift` (generic webhook), `Moves/MovesZipArchive.swift` (zip export/import) |
-| iCloud status, privacy zones | `Moves/CloudDataPresencePublisher.swift` (Settings → iCloud), `Moves/PrivacyZones.swift` (Home/Work circles on share cards and exports) |
+| iCloud status, privacy zones | `Moves/CloudDataPresencePublisher.swift` (Settings → iCloud; also `ICloudSyncSchedule` and `ICloudSyncBackgroundTask`, which decide when the store mirrors: see Battery), `Moves/PrivacyZones.swift` (Home/Work circles on share cards and exports) |
 | Imports | `Moves/Import/` (Google Timeline: `GoogleTimelineImporter`, `GoogleTimelineDocument`, streaming `Records.json` scanner, zip reader); `Moves/OnboardingFlow.swift`; `Moves/TimelineArchiveImport.swift` (Moves GPX+GeoJSON+CSV+zip); `Moves/LocationLogImport.swift` + `Moves/RouteFileImport.swift` (any timestamped GPX/TCX/KML log → stays, moves, speed-based modes, geocoded names; bulk writer is `importLocationLog` in `VisitedLocation.swift`). Real-file fixtures live in gitignored `import-staging/` and `MovesTests/Fixtures/`; Google Timeline unit fixtures are `MovesTests/Fixtures/GoogleTimeline/`. |
 | Location capture, motion, route tracking | `Moves/LocationChange.swift` (`MovesLocationCaptureManager`), `Moves/CapturePolicy.swift`, `Moves/CaptureIngestPipeline.swift`. Balanced and Detailed stop standard location updates at a settled stop once the departure circle is registered and Background App Refresh is available. Region exit, visits, and significant changes can wake capture. While a trip is followed or a coarse keep-alive session is needed, Core Location gets **no distance filter** (`CaptureConfiguration.asksForEveryFix`; `CaptureDistanceGate` filters in the app): using a distance filter together with significant-change monitoring left three fixes every five to eight minutes of a walk on the phone. A healthy trip logs a "Trip heartbeat" every 60 s; gaps of minutes mean the app was suspended. The pipeline is one serial queue; fixes are written past a job that has stalled, and every lookup that can hang in the background (place names, Core Motion) goes through `BoundedWait`. The capture manager writes "Trip heartbeat" and "Stop heartbeat" lines to `DiagnosticsLog` (`Library/Caches/Diagnostics/moves.log` in the App Group container); read those first when a walk or drive is missing. Everyday capture, at every level, never shows the blue location indicator in the Dynamic Island and never holds a `CLBackgroundActivitySession` (iOS shows the indicator for as long as one is held); only manual Route Tracking may (`CaptureConfiguration.showsLocationIndicator`, guarded by `CapturePolicyTests`). This is Roger's hard rule. Builds 67–72 broke it, and an install that killed the app mid-trip left the pill showing all day until a restart. |
 | Stops and trips from stored fixes | `Moves/SampleStayInference.swift`; `reconcileSampleStays` in `VisitedLocation.swift`, driven by `DefaultTimelineAssembler`. It rebuilds the last week on every location batch, so it must leave corrected, imported, and reviewed items alone, and `RemovedTimelineSpan` records what the person removed so fixes don't bring it back. |
@@ -173,6 +173,25 @@ What that record showed on Roger's phone (Dec 2026, builds 93–103):
   come back, and the first time in front stands in for that start. `DiagnosticsLog` writes
   its file 5 and 30 seconds into every start, then every five minutes: build 104's first
   background start ran three minutes, was ended by iOS, and left only its launch line.
+- The iCloud mirror was the biggest cost on battery (Dec 10, build 106): every mirrored row
+  carries about 3 KB of sync metadata (`ANSCKRECORDMETADATAENCODEDRECORDASSET`, 1.57 GB of
+  a 1.8 GB store, while the timeline itself is about 80 MB), every save during a trip
+  started an upload (one every 30–60 s), and imports or uploads that iOS cut off in the
+  background (`NSCocoaErrorDomain` 134419) started over and wrote 1.5–4 GB each time Moves
+  was opened, 15.5 GB in one afternoon. The mirror's own run log is the `ANSCKEVENT`
+  table in the store (type 1 import, 2 export, with error domain and code); uploading went
+  from under an hour a week to 39 hours the week the photo-history and Google imports
+  landed. Sync is now low priority (`ICloudSyncSchedule`, Roger's rule): a process opens
+  the store with the mirror only on the charger, on Wi-Fi, out of Low Power Mode, and
+  eight hours or more after the last complete sync; `ICloudSyncBackgroundTask` asks iOS
+  for such a launch during downtime and keeps it up until the mirror is quiet. Every other
+  process is local-only and the store's change history carries its changes to the next
+  mirrored launch. Do not open the store with the mirror unconditionally again. A power
+  log's `PLCoalitionAgent_EventInterval_CoalitionInterval` row for Moves shows the cost
+  directly: `byteswritten` and `bytesread` per five minutes.
+- Route matching (directions requests) runs only on the charger, and Spotlight keeps its
+  index fingerprint between launches (`SpotlightIndexMemo`); before, every process's first
+  open re-donated every stay.
 - The capture policy itself was not the waste: on build 103 the sessions that looked like
   false starts were a real departure underground, where fixes are too poor to show movement.
   Do not shorten the settle times on that evidence.

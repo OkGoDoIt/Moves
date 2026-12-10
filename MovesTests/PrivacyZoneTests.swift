@@ -336,6 +336,43 @@ final class PrivacyZoneTests: XCTestCase {
         XCTAssertFalse(privateICloud.detail().localizedCaseInsensitiveContains("CloudKit"))
     }
 
+    /// iCloud sync is low priority: on the charger and Wi-Fi, out of Low Power Mode, at most
+    /// every eight hours. A process that started otherwise still says Private iCloud, says
+    /// when it syncs, and needs no attention.
+    func testICloudSyncWaitsForTheChargerAndWiFi() {
+        XCTAssertTrue(ICloudSyncSchedule.isCharging(.charging))
+        XCTAssertTrue(ICloudSyncSchedule.isCharging(.full))
+        XCTAssertFalse(ICloudSyncSchedule.isCharging(.unplugged))
+        XCTAssertFalse(ICloudSyncSchedule.isCharging(.unknown))
+
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let ready = ICloudSyncSchedule.Conditions(isCharging: true, isLowPowerMode: false, isOnWiFi: true, lastSyncedAt: nil)
+        XCTAssertTrue(ICloudSyncSchedule.shouldMirror(ready, now: now))
+        var walking = ready; walking.isCharging = false
+        XCTAssertFalse(ICloudSyncSchedule.shouldMirror(walking, now: now))
+        var lowPower = ready; lowPower.isLowPowerMode = true
+        XCTAssertFalse(ICloudSyncSchedule.shouldMirror(lowPower, now: now))
+        var cellular = ready; cellular.isOnWiFi = false
+        XCTAssertFalse(ICloudSyncSchedule.shouldMirror(cellular, now: now))
+        var justSynced = ready; justSynced.lastSyncedAt = now.addingTimeInterval(-2 * 60 * 60)
+        XCTAssertFalse(ICloudSyncSchedule.shouldMirror(justSynced, now: now))
+        var syncedLastNight = ready; syncedLastNight.lastSyncedAt = now.addingTimeInterval(-10 * 60 * 60)
+        XCTAssertTrue(ICloudSyncSchedule.shouldMirror(syncedLastNight, now: now))
+
+        let synced = Date(timeIntervalSince1970: 1_700_000_000)
+        let waiting = MovesICloudStatus.resolve(
+            allowsPrivateMirror: false,
+            isSimulator: false,
+            waitsForCharger: true,
+            sync: MovesICloudSyncState(lastSyncedAt: synced)
+        )
+        XCTAssertEqual(waiting, .waitingForCharger(lastSyncedAt: synced))
+        XCTAssertEqual(waiting.title, "Private iCloud")
+        XCTAssertFalse(waiting.needsAttention)
+        XCTAssertTrue(waiting.detail(now: synced.addingTimeInterval(7200)).hasPrefix("Syncs while your iPhone charges on Wi-Fi."))
+        XCTAssertTrue(waiting.detail(now: synced.addingTimeInterval(7200)).contains("Last synced"))
+    }
+
     func testICloudSyncTimeComesFromFinishedTransfers() {
         let end = Date(timeIntervalSince1970: 1_700_000_000)
         var sync = MovesICloudSyncState()

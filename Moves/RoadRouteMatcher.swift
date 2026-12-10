@@ -1969,7 +1969,9 @@ enum RouteMatchBackgroundTask {
         BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: taskIdentifier)
         let request = BGProcessingTaskRequest(identifier: taskIdentifier)
         request.requiresNetworkConnectivity = true
-        request.requiresExternalPower = false
+        // Up to 400 directions requests a day, each writing a route onto a trip: work for
+        // the charger, not for a walk (Dec 2026 battery review).
+        request.requiresExternalPower = true
         request.earliestBeginDate = earliestBeginDate
         try? BGTaskScheduler.shared.submit(request)
     }
