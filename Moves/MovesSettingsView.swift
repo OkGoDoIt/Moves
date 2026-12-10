@@ -117,49 +117,37 @@ struct MovesSettingsView: View {
 
     var body: some View {
         NavigationStack(path: $path) {
-            ScrollView {
-                LazyVStack(spacing: 14) {
-                    SettingsCard(title: String(localized: "Recording")) {
-                        row(.tracking, String(localized: "Tracking"), "location.fill", trackingStatus)
-                        row(.routeTracking, String(localized: "Route Tracking"), "location.fill.viewfinder", routeTrackingStatus)
-                        row(.travelModes, String(localized: "Travel Modes"), "figure.walk", nil)
-                        row(.map, String(localized: "Map"), "map", nil)
-                    }
-
-                    SettingsCard(title: String(localized: "Apps and Services")) {
-                        row(.health, String(localized: "Apple Health"), "heart.fill", healthStatus)
-                        row(.photos, String(localized: "Photos"), "photo.on.rectangle", photosStatus)
-                        row(.calendar, String(localized: "Calendar"), "calendar", calendarStatus)
-                        row(.connections, String(localized: "Connections"), "server.rack", connectionsStatus)
-                    }
-
-                    SettingsCard(title: String(localized: "Your Data")) {
-                        row(.importData, String(localized: "Import"), "square.and.arrow.down", importStatus)
-                        row(.export, String(localized: "Export and Backup"), "square.and.arrow.up", exportStatus)
-                        row(.iCloud, String(localized: "iCloud"), "icloud", cloudDataPresencePublisher.status.title)
-                        row(.privacy, String(localized: "Privacy Zones"), "hand.raised.fill", privacyStatus)
-                    }
-
-                    SettingsCard(title: String(localized: "App")) {
-                        if appIconStore.isSupported {
-                            row(.appIcon, String(localized: "App Icon"), "app.badge", nil)
-                        }
-                        row(.maintenance, String(localized: "Maintenance"), "wrench.and.screwdriver", nil)
-                        row(.about, String(localized: "About"), "info.circle", appVersion)
-                    }
+            List {
+                Section("Recording") {
+                    row(.tracking, String(localized: "Tracking"), "location.fill", trackingStatus)
+                    row(.routeTracking, String(localized: "Route Tracking"), "location.fill.viewfinder", routeTrackingStatus)
+                    row(.travelModes, String(localized: "Travel Modes"), "figure.walk", nil)
+                    row(.map, String(localized: "Map"), "map", nil)
                 }
-                .padding(.horizontal, 14)
-                .padding(.top, 10)
-                .padding(.bottom, 18)
+
+                Section("Apps and Services") {
+                    row(.health, String(localized: "Apple Health"), "heart.fill", healthStatus)
+                    row(.photos, String(localized: "Photos"), "photo.on.rectangle", photosStatus)
+                    row(.calendar, String(localized: "Calendar"), "calendar", calendarStatus)
+                    row(.connections, String(localized: "Connections"), "server.rack", connectionsStatus)
+                }
+
+                Section("Your Data") {
+                    row(.importData, String(localized: "Import"), "square.and.arrow.down", importStatus)
+                    row(.export, String(localized: "Export and Backup"), "square.and.arrow.up", exportStatus)
+                    row(.iCloud, String(localized: "iCloud"), "icloud", cloudDataPresencePublisher.status.title)
+                    row(.privacy, String(localized: "Privacy Zones"), "hand.raised.fill", privacyStatus)
+                }
+
+                Section("App") {
+                    if appIconStore.isSupported {
+                        row(.appIcon, String(localized: "App Icon"), "app.badge", nil)
+                    }
+                    row(.maintenance, String(localized: "Maintenance"), "wrench.and.screwdriver", nil)
+                    row(.about, String(localized: "About"), "info.circle", appVersion)
+                }
             }
-            .background {
-                LinearGradient(
-                    colors: [MovesPalette.backgroundTop, MovesPalette.backgroundBottom],
-                    startPoint: .top,
-                    endPoint: .bottom
-                )
-                .ignoresSafeArea()
-            }
+            .listStyle(.insetGrouped)
             .navigationTitle("Settings")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -181,9 +169,8 @@ struct MovesSettingsView: View {
 
     private func row(_ page: SettingsPage, _ title: String, _ systemImage: String, _ status: String?) -> some View {
         NavigationLink(value: page) {
-            SettingsNavigationRow(title: title, systemImage: systemImage, status: status)
+            SettingsNavigationRow(title: title, systemImage: systemImage, status: status, showsDisclosure: false)
         }
-        .buttonStyle(.plain)
     }
 
     @ViewBuilder
@@ -438,21 +425,32 @@ struct SettingsActionRow: View {
 }
 
 /// A full-width row that pushes a page: icon, title, an optional line under the title,
-/// and the current state at the trailing edge. The state truncates; the title never does.
-/// At accessibility text sizes the state moves under the title.
+/// and the current state at the trailing edge. At accessibility text sizes the state wraps
+/// under the title. Links outside a native list draw their own disclosure indicator.
 struct SettingsNavigationRow: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     /// One width for every icon, so titles line up down the list.
     @ScaledMetric(relativeTo: .body) private var iconWidth = 28
+    /// The body text's size, so the symbol matches its title.
+    @ScaledMetric(relativeTo: .body) private var symbolSize = 17
 
     let title: String
     let systemImage: String
     let status: String?
     var detail: String? = nil
+    var showsDisclosure = true
 
     var body: some View {
         HStack(spacing: 12) {
-            Label {
+            HStack(alignment: dynamicTypeSize.isAccessibilitySize ? .top : .center, spacing: 12) {
+                Image(systemName: systemImage)
+                    .foregroundStyle(showsDisclosure ? AnyShapeStyle(.primary) : AnyShapeStyle(.tint))
+                    // Grows with the text, but stops at 28 pt: past that the widest
+                    // symbols (Photos) overrun the 40 pt column and touch the title.
+                    .font(.system(size: min(symbolSize, 28)))
+                    .frame(width: min(iconWidth, 40))
+                    .accessibilityHidden(true)
+
                 VStack(alignment: .leading, spacing: 2) {
                     Text(title)
                         .fixedSize(horizontal: false, vertical: true)
@@ -468,25 +466,26 @@ struct SettingsNavigationRow: View {
                         statusText(status)
                     }
                 }
-            } icon: {
-                Image(systemName: systemImage)
-                    .frame(width: iconWidth)
+                .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] }
             }
             .layoutPriority(1)
 
-            Spacer(minLength: 8)
+            Spacer(minLength: 0)
 
             if !dynamicTypeSize.isAccessibilitySize, let status {
                 statusText(status)
             }
 
-            Image(systemName: "chevron.right")
-                .font(.footnote.weight(.semibold))
-                .foregroundStyle(.secondary)
+            if showsDisclosure {
+                Image(systemName: "chevron.right")
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                    .accessibilityHidden(true)
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .contentShape(Rectangle())
         .padding(.vertical, 5)
+        .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
     }
 
@@ -494,8 +493,8 @@ struct SettingsNavigationRow: View {
         Text(status)
             .font(.caption.weight(.semibold))
             .foregroundStyle(.secondary)
-            .lineLimit(1)
-            .truncationMode(.tail)
+            .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
+            .fixedSize(horizontal: false, vertical: true)
     }
 }
 

@@ -135,3 +135,25 @@ those layouts changed. Seen and left alone, since build 103 does the same: after
 simulator reboot the demo data arrives late and today's page stays on "Nothing recorded
 yet" until the day is changed, because the demo seeder adds a second row for today.
 Evidence is under `docs/qa/2026-12-10-background-start/`.
+
+On the phone (build 105, Dec 10): iOS started Moves at 12:09:54 while the phone was locked,
+it logged "Started in the background: timeline waits" 1.1 s in, held 14 MB at its first
+stop heartbeat (build 103: about 160 MB), and built the timeline when Roger opened it.
+
+## December 10 record: Settings as a native list (build 106)
+
+The Settings home page moves from cards to an inset grouped `List`: every row is a full-width
+tap target with the system's own press highlight and one disclosure chevron, and icons take
+the tint. The pages under it keep their cards. Inspected on a temporary iPhone 18 Pro
+simulator (iOS 27.0):
+
+| Flow | Observed result |
+|---|---|
+| Default text, top and bottom of the list | Four sections, separators start at the titles, statuses at the trailing edge, one chevron per row. |
+| Tap the empty right half of Apple Health | Its page opens; Back returns to the list. |
+| Largest accessibility text | Titles wrap, statuses move under them, one chevron per row. The Photos and Connections symbols first overran their 40 pt column and touched the title; the symbol now stops growing at 28 pt. |
+
+Not inspected: a small phone, landscape, and dark appearance. Before:
+`before-settings-top-build105.png`; after: `after-settings-top.png`,
+`after-settings-bottom.png`, `after-settings-largest-text.png`, under
+`docs/qa/2026-12-10-settings-list/`.

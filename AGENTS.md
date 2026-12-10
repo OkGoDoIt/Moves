@@ -293,6 +293,30 @@ The upstream tree committed `build/`, `.DS_Store`, and `xcuserdata/`. This fork 
 
 `Config/Moves.local.xcconfig` is gitignored and holds this machine’s team ID and bundle prefix. Never commit it, and never move its values into a tracked file.
 
+### Branches and unlanded work
+
+`main` is the only long-lived branch, here and on GitHub, and the main checkout stays on it.
+Agents are often interrupted and leave their work uncommitted. In December 2026 a finished
+Settings rework sat uncommitted in the main checkout for days while builds 103–105 shipped
+without it, and was nearly thrown away as a stale copy. So:
+
+- **Start of every session:** run `./Scripts/unlanded-work.sh`. It lists uncommitted edits
+  in every checkout, stashes, and branches (local or GitHub) with commits `main` lacks.
+  Treat everything it finds as someone's unfinished work: read it, finish it, verify it,
+  and land it, unless it is already on `main` in substance (check behavior, not diffs:
+  rebases renumber builds and later commits rewrite the same lines). Ask Roger only when
+  the work conflicts with something on `main` or its intent is unclear. Never discard
+  uncommitted work you have not read; when in doubt, save it as a patch under
+  `import-staging/` first.
+- **While working:** use your own worktree and branch off `main`. Commit as you go, with
+  `WIP:` commits if need be, so an interruption leaves commits, not loose edits. Never
+  stash work you mean to keep.
+- **Landing:** rebase on `main`, bump `CURRENT_PROJECT_VERSION`, fast-forward `main`, push
+  `main`, then delete your branch (local and on GitHub) and remove your worktree.
+- **End of every session:** run the script again. It must report nothing of yours. Work you
+  could not finish is committed on a branch you pushed to GitHub, and your final report
+  names that branch.
+
 
 ## Upstream integration maintenance
 
