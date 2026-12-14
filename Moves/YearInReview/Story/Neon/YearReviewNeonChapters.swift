@@ -199,8 +199,8 @@ struct YearReviewNeonCountriesFrame: View {
         return ZStack(alignment: .topLeading) {
             YearReviewNeonPanel(hex: hex)
                 .frame(width: width, height: 570)
-            if let world = context.world, world.country(card.country.id) != nil {
-                YearReviewCountrySilhouette(world: world, code: card.country.id)
+            if YearReviewCountrySilhouette.has(card.country.id, world: context.world) {
+                YearReviewCountrySilhouette(world: context.world, code: card.country.id)
                     .stroke(Color(yearReviewHex: hex, opacity: 0.3), lineWidth: 1.5)
                     .frame(width: 220, height: 220)
                     .at(width - 250, 300)
@@ -377,8 +377,8 @@ struct YearReviewNeonCountriesFrame: View {
 
     @ViewBuilder
     private func art(_ stamp: YearReviewCountriesModel.Stamp, hex: UInt32) -> some View {
-        if let code = stamp.countryCode, let world = context.world, world.country(code) != nil {
-            YearReviewCountrySilhouette(world: world, code: code)
+        if let code = stamp.countryCode, YearReviewCountrySilhouette.has(code, world: context.world) {
+            YearReviewCountrySilhouette(world: context.world, code: code)
                 .stroke(Color(yearReviewHex: hex), lineWidth: 2)
                 .yearReviewGlow(hex, strength: 0.5)
         } else if let code = stamp.countryCode {
@@ -430,8 +430,8 @@ struct YearReviewNeonCitiesFrame: View {
             } else {
                 title(model)
                 maps(model)
+                // Each city carries its country's flag, so no legend.
                 grids(model)
-                legend(model)
                 YearReviewLine(text: model.footer, font: YearReviewFont.neon(32), color: YearReviewNeon.text,
                                lineHeight: 42, width: 940, alignment: .center)
                     .at(70, 1810)
@@ -501,7 +501,7 @@ struct YearReviewNeonCitiesFrame: View {
                     .minimumScaleFactor(0.5)
             }
             .frame(width: width, height: 96, alignment: .leading)
-            YearReviewNeonDotGrid(cities: group.gridCities, stats: stats, width: width, height: 470)
+            YearReviewNeonCityList(cities: group.gridCities, stats: stats, width: width, height: 660)
         }
     }
 
@@ -624,6 +624,57 @@ struct YearReviewNeonRegionMap: View {
             }
         }
         .frame(width: mapSize.width, height: mapSize.height)
+    }
+}
+
+/// The cities of one region by name, each with a point of light in its country's color and
+/// its days, most days first.
+struct YearReviewNeonCityList: View {
+    var cities: [YearReviewStats.City]
+    var stats: YearReviewStats
+    var width: CGFloat
+    var height: CGFloat
+
+    var body: some View {
+        let layout = YearReviewListLayout.make(count: cities.count, width: width, height: height)
+        let shown = Array(cities.prefix(layout.shown))
+        let font = layout.fontSize * 0.8
+        return ZStack(alignment: .topLeading) {
+            Color.clear.frame(width: width, height: height)
+            ForEach(Array(shown.enumerated()), id: \.element.id) { index, city in
+                let origin = layout.origin(index)
+                let hex = YearReviewNeon.countryHex(city.countryCode, in: stats)
+                HStack(alignment: .center, spacing: 12) {
+                    Text(PlacesGeography.flagEmoji(forCountryCode: city.countryCode))
+                        .font(.system(size: font * 0.8))
+                        .fixedSize()
+                    Text(city.name.uppercased())
+                        .font(YearReviewFont.neon(font))
+                        .tracking(1)
+                        .foregroundStyle(Color.white)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.55)
+                    Spacer(minLength: 4)
+                    Text(YearReviewCopyKey.citiesListDays.text(["days": YearReviewFormat.count(city.days)]).uppercased())
+                        .font(YearReviewFont.neonBold(font * 0.9))
+                        .foregroundStyle(Color(yearReviewHex: hex))
+                        .lineLimit(1)
+                        .fixedSize()
+                }
+                .frame(width: layout.columnWidth - 24, height: layout.rowHeight, alignment: .leading)
+                .at(origin.x, origin.y)
+            }
+            if layout.hidden > 0 {
+                let origin = layout.origin(layout.shown)
+                Text(YearReviewCopyKey.citiesLegendMore.text(["count": YearReviewFormat.count(layout.hidden)]).uppercased())
+                    .font(YearReviewFont.neon(font))
+                    .tracking(2)
+                    .foregroundStyle(YearReviewNeon.label)
+                    .frame(width: layout.columnWidth - 24, height: layout.rowHeight, alignment: .leading)
+                    .at(origin.x + font * 1.1 + 12, origin.y)
+            }
+        }
+        .frame(width: width, height: height, alignment: .topLeading)
     }
 }
 
@@ -920,6 +971,147 @@ struct YearReviewNeonGettingAroundFrame: View {
 
 /// Chapter 5 in light: the months as one line, the day as a ring of hours, the week as
 /// seven tubes, the streak, and the sign-off.
+struct YearReviewNeonOnFootFrame: View {
+    var context: YearReviewStoryContext
+
+    private static let green = YearReviewPalette.neonGreen
+
+    var body: some View {
+        let model = YearReviewFootModel(stats: context.stats, units: context.units)
+        return YearReviewNeonPage {
+            YearReviewNeonHeader(number: 5, line1: YearReviewCopyKey.footTitleLine1.text(),
+                                 line2: YearReviewCopyKey.footTitleLine2.text())
+            HStack(alignment: .firstTextBaseline, spacing: 20) {
+                Text(model.totalNumber)
+                    .font(YearReviewFont.neonBold(190))
+                    .tracking(-7)
+                    .foregroundStyle(Color(yearReviewHex: Self.green))
+                    .yearReviewGlow(Self.green, strength: 1)
+                Text(context.units.short)
+                    .font(YearReviewFont.neon(56))
+                    .foregroundStyle(Color(yearReviewHex: 0xC8FFD6))
+            }
+            .lineLimit(1)
+            .minimumScaleFactor(0.5)
+            .frame(width: 940, alignment: .leading)
+            .at(66, 400)
+            YearReviewLine(text: model.totalCaption, font: YearReviewFont.neon(32), color: YearReviewNeon.text,
+                           lineHeight: 42, width: 940)
+                .at(70, 610)
+            months(model).at(50, 690)
+            tiles(model).at(50, 1260)
+            lines(model).at(70, 1600)
+        }
+    }
+
+    private static let floor: CGFloat = 400
+    private static let tallest: CGFloat = 270
+
+    private func months(_ model: YearReviewFootModel) -> some View {
+        ZStack(alignment: .topLeading) {
+            YearReviewNeonPanel(hex: Self.green, glow: 0.4)
+                .frame(width: 980, height: 520)
+            YearReviewLine(text: model.monthsLabel.uppercased(), font: YearReviewFont.neon(24), color: YearReviewNeon.label,
+                           lineHeight: 30, width: 600, tracking: 4)
+                .at(40, 32)
+            if model.hasMonths {
+                ForEach(0..<12, id: \.self) { month in
+                    let height = max(CGFloat(model.monthHeights[month]) * Self.tallest, 6)
+                    let isPeak = month == model.peakMonth
+                    let hex = isPeak ? YearReviewPalette.neonPink : Self.green
+                    let x = 60 + CGFloat(month) * 76
+                    Capsule()
+                        .fill(Color(yearReviewHex: hex, opacity: isPeak ? 1 : 0.8))
+                        .frame(width: 26, height: height)
+                        .yearReviewGlow(hex, strength: isPeak ? 0.9 : 0.45)
+                        .at(x + 13, Self.floor - height)
+                    YearReviewLine(text: model.monthInitials[month],
+                                   font: isPeak ? YearReviewFont.neonBold(26) : YearReviewFont.neon(26),
+                                   color: Color(yearReviewHex: isPeak ? YearReviewPalette.neonPink : 0x6F7FA8),
+                                   lineHeight: 30, width: 52, alignment: .center)
+                        .at(x, Self.floor + 22)
+                }
+                if let month = model.peakMonth {
+                    let top = Self.floor - max(CGFloat(model.monthHeights[month]) * Self.tallest, 6)
+                    let x = 60 + CGFloat(month) * 76
+                    YearReviewLine(text: model.peakLabel.uppercased(), font: YearReviewFont.neonBold(26),
+                                   color: Color(yearReviewHex: 0xFF8BE6), lineHeight: 32, width: 440,
+                                   alignment: x > 500 ? .trailing : .leading, tracking: 1)
+                        .at(x > 500 ? x + 52 - 440 : x, max(top - 48, 70))
+                }
+            } else {
+                YearReviewLine(text: model.monthsEmpty, font: YearReviewFont.neon(32), color: YearReviewNeon.label,
+                               lineHeight: 40, width: 900, alignment: .center)
+                    .at(40, 220)
+            }
+        }
+        .frame(width: 980, height: 520, alignment: .topLeading)
+    }
+
+    private func tiles(_ model: YearReviewFootModel) -> some View {
+        HStack(spacing: 20) {
+            if let steps = model.steps {
+                tile(number: steps, caption: model.stepsCaption, hex: YearReviewPalette.neonCyan)
+            }
+            if let average = model.averageSteps {
+                tile(number: average, caption: model.averageCaption, hex: YearReviewPalette.neonYellow)
+            }
+            if let best = model.bestDaySteps, let caption = model.bestDayCaption {
+                tile(number: best, caption: caption, hex: YearReviewPalette.neonPink)
+            }
+        }
+    }
+
+    private func tile(number: String, caption: String, hex: UInt32) -> some View {
+        ZStack(alignment: .topLeading) {
+            YearReviewNeonPanel(hex: hex, cornerRadius: 24, glow: 0.45)
+                .frame(width: 313, height: 280)
+            VStack(alignment: .leading, spacing: 10) {
+                Text(number)
+                    .font(YearReviewFont.neonBold(68))
+                    .tracking(-2)
+                    .foregroundStyle(Color(yearReviewHex: hex))
+                    .yearReviewGlow(hex, strength: 0.8)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.5)
+                Text(caption.uppercased())
+                    .font(YearReviewFont.neon(22))
+                    .tracking(2)
+                    .foregroundStyle(YearReviewNeon.text)
+                    .lineLimit(2)
+                    .minimumScaleFactor(0.6)
+            }
+            .frame(width: 265, alignment: .leading)
+            .at(26, 70)
+        }
+        .frame(width: 313, height: 280, alignment: .topLeading)
+    }
+
+    private func lines(_ model: YearReviewFootModel) -> some View {
+        VStack(alignment: .leading, spacing: 20) {
+            if let walking = model.walkingLine {
+                line(walking, icon: .walk, hex: Self.green)
+            }
+            if let running = model.runningLine {
+                line(running, icon: .run, hex: 0xFF9E5C)
+            }
+        }
+        .frame(width: 940, alignment: .leading)
+    }
+
+    private func line(_ text: String, icon: YearReviewIconName, hex: UInt32) -> some View {
+        HStack(spacing: 18) {
+            YearReviewIcon(name: icon, size: 54, hex: hex, lineWidth: 4)
+                .yearReviewGlow(hex, strength: 0.5)
+            Text(text)
+                .font(YearReviewFont.neon(34))
+                .foregroundStyle(Color.white)
+                .lineLimit(1)
+                .minimumScaleFactor(0.5)
+        }
+    }
+}
+
 struct YearReviewNeonRhythmFrame: View {
     var context: YearReviewStoryContext
 
@@ -928,7 +1120,7 @@ struct YearReviewNeonRhythmFrame: View {
     var body: some View {
         let model = YearReviewRhythmModel(stats: stats, units: context.units)
         return YearReviewNeonPage {
-            YearReviewNeonHeader(number: 5, line1: YearReviewCopyKey.rhythmTitleLine1.text(),
+            YearReviewNeonHeader(number: 6, line1: YearReviewCopyKey.rhythmTitleLine1.text(),
                                  line2: YearReviewCopyKey.rhythmTitleLine2.text())
             YearReviewNeonMonths(stats: stats, units: context.units)
                 .at(40, 400)

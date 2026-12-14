@@ -90,6 +90,32 @@ final class YearReviewStatsTests: XCTestCase {
 
     // MARK: Cities and countries
 
+    /// A country passed through is not counted, but it is kept for its passport stamp.
+    func testAShortStayIsATransitNotACountry() throws {
+        let source = Fixture.source(stays: [
+            Fixture.stay("Da Lat", country: "VN", arrival: Fixture.date(2026, 3, 1, 8), hours: 40),
+            Fixture.stay("Taoyuan", country: "TW", arrival: Fixture.date(2026, 3, 4, 2), hours: 3)
+        ])
+        let result = stats(source)
+        XCTAssertEqual(result.countries.map(\.id), ["VN"])
+        XCTAssertEqual(result.transitCountries.map(\.id), ["TW"])
+        XCTAssertEqual(try XCTUnwrap(result.transitCountries.first).hours, 3, accuracy: 0.001)
+        let model = YearReviewCountriesModel(stats: result)
+        XCTAssertEqual(model.stamps.map(\.countryCode), ["TW"])
+    }
+
+    /// The walking chapter prefers Apple Health's count and falls back to the timeline.
+    func testOnFootPrefersHealth() {
+        var stats = YearReviewStats.sample
+        let fromHealth = YearReviewFootModel(stats: stats, units: .kilometers)
+        XCTAssertEqual(fromHealth.totalNumber, YearReviewFormat.distance(stats.health!.meters, .kilometers))
+        XCTAssertNotNil(fromHealth.bestDaySteps)
+        stats.health = nil
+        let fromTimeline = YearReviewFootModel(stats: stats, units: .kilometers)
+        XCTAssertEqual(fromTimeline.totalNumber, YearReviewFormat.distance(stats.footMonthlyMeters.reduce(0, +), .kilometers))
+        XCTAssertNil(fromTimeline.bestDaySteps)
+    }
+
     /// Time in a city is more than its stops: trips around town and a missed night count,
     /// a gap of days does not, and a trip to another city never does.
     func testTimeBetweenStopsInOneCityCountsAsBeingThere() throws {

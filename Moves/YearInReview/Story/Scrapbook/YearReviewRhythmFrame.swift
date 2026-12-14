@@ -10,7 +10,7 @@ struct YearReviewRhythmFrame: View {
         let model = YearReviewRhythmModel(stats: context.stats, units: context.units)
         return YearReviewScrapbookPage {
             YearReviewChapterHeader(
-                number: 5, tint: .kraft,
+                number: 6, tint: .kraft,
                 line1: YearReviewCopyKey.rhythmTitleLine1.text(), line2: YearReviewCopyKey.rhythmTitleLine2.text(),
                 titleSize: 104, titleTop: 158, titleRotation: -2, labelTop: 82,
                 brush: (x: 40, y: 270, width: 600, height: 70, seed: 12))

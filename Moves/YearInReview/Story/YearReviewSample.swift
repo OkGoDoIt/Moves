@@ -165,7 +165,7 @@ enum YearReviewSampleBuilder {
         let unidentified = 640_000.0
         let ground = modes.reduce(0) { $0 + $1.meters } + unidentified
         let monthly: [Double] = [610, 480, 1_020, 1_890, 2_460, 1_310, 720, 590, 1_240, 1_680, 930, 518].map { $0 * 1_000 }
-        return YearReviewStats(
+        var stats = YearReviewStats(
             year: 2026,
             builtAt: builtAt,
             activeDays: 318,
@@ -186,6 +186,18 @@ enum YearReviewSampleBuilder {
                 identifiedGroundFraction: 1 - unidentified / ground, uncheckedFlightCount: 0,
                 ledgerOnlyFlightCount: 0, questionsAnswered: 3, questionsOpen: 0)
         )
+        // A layover in Dubai and an afternoon over the border in Gibraltar.
+        stats.transitCountries = [
+            YearReviewStats.Transit(id: "GI", name: "Gibraltar", hours: 6),
+            YearReviewStats.Transit(id: "AE", name: "United Arab Emirates", hours: 0),
+        ]
+        let foot: [Double] = [92, 70, 101, 140, 168, 120, 84, 66, 118, 152, 88, 62].map { $0 * 1_000 }
+        stats.footMonthlyMeters = foot
+        stats.health = YearReviewStats.HealthYear(
+            monthlyMeters: foot.map { $0 * 1.18 }, monthlySteps: foot.map { $0 * 1.18 / 0.74 },
+            steps: Int(foot.reduce(0, +) * 1.18 / 0.74), meters: foot.reduce(0, +) * 1.18,
+            daysWithSteps: 344, bestDay: Date(timeIntervalSince1970: 1_778_400_000), bestDaySteps: 41_208)
+        return stats
     }
 
     static func oneCountry() -> YearReviewStats {

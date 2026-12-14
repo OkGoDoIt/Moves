@@ -20,6 +20,19 @@ struct YearReviewIntroView: View {
                     .font(.callout.weight(.medium))
             }
             YearReviewFlightsSection(session: session, actions: $flightActions)
+            if session.canAskForHealth {
+                Section {
+                    Button {
+                        session.askForHealth()
+                    } label: {
+                        Label(YearReviewFlowKey.healthAsk.text(), systemImage: "figure.walk")
+                    }
+                } header: {
+                    Text(YearReviewFlowKey.healthHeader.text())
+                } footer: {
+                    Text(YearReviewFlowKey.healthFooter.text())
+                }
+            }
         }
         .listStyle(.insetGrouped)
         .modifier(YearReviewFlightPresentations(session: session, actions: $flightActions))

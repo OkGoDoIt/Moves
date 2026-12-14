@@ -1,4 +1,5 @@
 import Foundation
+import HealthKit
 import Observation
 import SwiftData
 
@@ -49,6 +50,8 @@ final class YearReviewSession {
 
     @ObservationIgnored private var container: ModelContainer?
     @ObservationIgnored private var source: YearReviewSource?
+    @ObservationIgnored private var health: YearReviewStats.HealthYear?
+    @ObservationIgnored private var healthWasRead = false
     @ObservationIgnored private var hasStarted = false
     /// Only the newest computation may publish.
     @ObservationIgnored private var generation = 0
@@ -95,6 +98,33 @@ final class YearReviewSession {
         flights = ConfirmedFlightStore.flights(year: year)
         answers = YearReviewAnswerStore.load(year: year)
         refresh(questions: true, landing: .open)
+        Task { [weak self] in
+            await self?.checkHealthAccess()
+        }
+    }
+
+    // MARK: Apple Health
+
+    /// True while Moves has never asked for steps and walking distance: the intro offers it.
+    private(set) var canAskForHealth = false
+
+    private func checkHealthAccess() async {
+        guard HKHealthStore.isHealthDataAvailable() else { return }
+        let status = try? await HKHealthStore().statusForAuthorizationRequest(
+            toShare: [], read: MovesHealthAuthorization.readTypes)
+        canAskForHealth = status == .shouldRequest
+    }
+
+    /// Asks Health once, then reads the walking again.
+    func askForHealth() {
+        Task { [weak self] in
+            guard let self else { return }
+            try? await HealthKitActivityReader().requestAuthorization()
+            await self.checkHealthAccess()
+            self.health = nil
+            self.healthWasRead = false
+            self.refresh(questions: false, landing: .keep)
+        }
     }
 
     // MARK: Moving through the screens
@@ -299,19 +329,32 @@ final class YearReviewSession {
                 )
             }.value
             guard generation == token else { return }
-            stats = result.stats
+            var built = result.stats
+            built.health = await loadedHealth()
+            guard generation == token else { return }
+            stats = built
             statsAreStale = false
             if let fresh = result.questions {
                 questions = fresh
                 needsQuestions = false
             }
             isComputing = false
-            land(result.stats)
+            land(built)
         } catch {
             guard generation == token else { return }
             isComputing = false
             phase = .failed(error.localizedDescription)
         }
+    }
+
+    /// Health's walking for the year, read once per session: answers never change it.
+    private func loadedHealth() async -> YearReviewStats.HealthYear? {
+        if let health { return health }
+        if healthWasRead { return nil }
+        let loaded = await YearReviewHealthLoader.load(year: year)
+        health = loaded
+        healthWasRead = true
+        return loaded
     }
 
     private func loadedSource() async throws -> YearReviewSource {

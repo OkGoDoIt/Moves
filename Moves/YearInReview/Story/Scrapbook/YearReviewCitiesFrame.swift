@@ -15,8 +15,8 @@ struct YearReviewCitiesFrame: View {
                 empty(model)
             } else {
                 insets(model)
+                // Each city in the lists carries its country's flag, so no legend.
                 grids(model)
-                legend(model)
                 footer(model)
             }
         }
@@ -109,17 +109,17 @@ struct YearReviewCitiesFrame: View {
         if model.groups.count >= 2 {
             gridHeading(model.groups[0], width: 460)
                 .at(60, 1150, rotate: -1)
-            YearReviewDotGrid(cities: model.groups[0].gridCities, context: context, width: 448, height: 390)
-                .at(66, 1270)
+            YearReviewCityList(cities: model.groups[0].gridCities, context: context, width: 448, height: 500)
+                .at(66, 1262, rotate: -0.6)
             gridHeading(model.groups[1], width: 460)
                 .at(580, 1150, rotate: 1)
-            YearReviewDotGrid(cities: model.groups[1].gridCities, context: context, width: 448, height: 390)
-                .at(584, 1270)
+            YearReviewCityList(cities: model.groups[1].gridCities, context: context, width: 448, height: 500)
+                .at(584, 1262, rotate: 0.6)
         } else if let group = model.groups.first {
             gridHeading(group, width: 940)
                 .at(60, 1150, rotate: -1)
-            YearReviewDotGrid(cities: group.gridCities, context: context, width: 960, height: 390)
-                .at(66, 1270)
+            YearReviewCityList(cities: group.gridCities, context: context, width: 960, height: 500)
+                .at(66, 1262, rotate: -0.5)
         }
     }
 
@@ -389,6 +389,98 @@ struct YearReviewDotGrid: View {
             if !seen.contains(hex) { seen.append(hex) }
         }
         return seen
+    }
+}
+
+/// How a list of cities fills a box: as few columns as fit them all at a readable size,
+/// the biggest type that allows, and "+N more" in the last slot when even the smallest
+/// type cannot fit them. Filled down each column first, most days at the top left.
+struct YearReviewListLayout {
+    var columns: Int
+    var rows: Int
+    var fontSize: CGFloat
+    var rowHeight: CGFloat
+    /// How many cities are shown; the rest go into "+N more".
+    var shown: Int
+    var hidden: Int
+
+    var columnWidth: CGFloat = 0
+
+    /// Type sizes to try, largest first, with the row height each needs.
+    static let sizes: [(font: CGFloat, row: CGFloat)] = [(36, 46), (31, 40), (27, 35), (24, 31)]
+
+    static func make(count: Int, width: CGFloat, height: CGFloat, minimumColumnWidth: CGFloat = 200) -> YearReviewListLayout {
+        let maximumColumns = max(Int(width / minimumColumnWidth), 1)
+        // Fewer columns first, since a narrow column shrinks long names; within that, the
+        // biggest type that fits.
+        for columns in 1...maximumColumns {
+            for size in sizes {
+                let rows = max(Int(height / size.row), 1)
+                guard rows * columns >= count else { continue }
+                let usedRows = max(Int((Double(count) / Double(columns)).rounded(.up)), 1)
+                return YearReviewListLayout(columns: columns, rows: usedRows, fontSize: size.font, rowHeight: size.row,
+                                            shown: count, hidden: 0, columnWidth: width / CGFloat(columns))
+            }
+        }
+        let smallest = sizes[sizes.count - 1]
+        let rows = max(Int(height / smallest.row), 1)
+        let capacity = rows * maximumColumns
+        let shown = max(capacity - 1, 0)
+        return YearReviewListLayout(columns: maximumColumns, rows: rows, fontSize: smallest.font, rowHeight: smallest.row,
+                                    shown: shown, hidden: count - shown, columnWidth: width / CGFloat(maximumColumns))
+    }
+
+    /// Top-left corner of the slot for the `index`th entry.
+    func origin(_ index: Int) -> CGPoint {
+        CGPoint(x: CGFloat(index / rows) * columnWidth, y: CGFloat(index % rows) * rowHeight)
+    }
+}
+
+/// The cities of one region by name: a dab of the country's color, the name in hand, and
+/// the days beside it, most days first.
+struct YearReviewCityList: View {
+    var cities: [YearReviewStats.City]
+    var context: YearReviewStoryContext
+    var width: CGFloat
+    var height: CGFloat
+
+    var body: some View {
+        let layout = YearReviewListLayout.make(count: cities.count, width: width, height: height)
+        let shown = Array(cities.prefix(layout.shown))
+        let flagSize = layout.fontSize * 0.72
+        return ZStack(alignment: .topLeading) {
+            Color.clear.frame(width: width, height: height)
+            ForEach(Array(shown.enumerated()), id: \.element.id) { index, city in
+                let origin = layout.origin(index)
+                HStack(alignment: .center, spacing: 10) {
+                    Text(PlacesGeography.flagEmoji(forCountryCode: city.countryCode))
+                        .font(.system(size: flagSize))
+                        .fixedSize()
+                    Text(city.name)
+                        .font(YearReviewFont.hand(layout.fontSize))
+                        .foregroundStyle(YearReviewPalette.inkColor)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.55)
+                    Spacer(minLength: 4)
+                    Text(YearReviewCopyKey.citiesListDays.text(["days": YearReviewFormat.count(city.days)]))
+                        .font(YearReviewFont.number(layout.fontSize * 0.82))
+                        .foregroundStyle(YearReviewPalette.softInkColor)
+                        .lineLimit(1)
+                        .fixedSize()
+                }
+                .frame(width: layout.columnWidth - 22, height: layout.rowHeight, alignment: .leading)
+                .at(origin.x, origin.y)
+            }
+            if layout.hidden > 0 {
+                let origin = layout.origin(layout.shown)
+                Text(YearReviewCopyKey.citiesLegendMore.text(["count": YearReviewFormat.count(layout.hidden)]))
+                    .font(YearReviewFont.hand(layout.fontSize))
+                    .foregroundStyle(YearReviewPalette.fadedInkColor)
+                    .frame(width: layout.columnWidth - 22, height: layout.rowHeight, alignment: .leading)
+                    .at(origin.x + flagSize * 1.3 + 10, origin.y)
+            }
+        }
+        .frame(width: width, height: height, alignment: .topLeading)
     }
 }
 

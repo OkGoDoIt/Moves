@@ -236,3 +236,58 @@ enum YearReviewSourceLoader {
         return (0..<limit).map { photos[min(Int(Double($0) * step), photos.count - 1)] }
     }
 }
+
+/// Apple Health's steps and walking distance for the year, a day at a time, when Moves
+/// may read them. Health counts every step the phone and watch saw, walks Moves never
+/// recorded as trips included, so the walking chapter prefers it.
+enum YearReviewHealthLoader {
+    static func load(
+        year: Int,
+        now: Date = .now,
+        calendar: Calendar = .current,
+        reader: HealthActivityReading = HealthKitActivityReader()
+    ) async -> YearReviewStats.HealthYear? {
+        guard reader.isAvailable,
+              let yearStart = calendar.date(from: DateComponents(year: year, month: 1, day: 1)),
+              let yearEnd = calendar.date(from: DateComponents(year: year + 1, month: 1, day: 1)) else { return nil }
+        let end = min(yearEnd, now)
+        guard end > yearStart else { return nil }
+
+        var monthlyMeters = Array(repeating: 0.0, count: 12)
+        var monthlySteps = Array(repeating: 0.0, count: 12)
+        var daysWithSteps = 0
+        var bestDay: Date?
+        var bestSteps = 0.0
+        var anything = false
+        // A month at a time: Health may only let Moves read from some date on, and the
+        // months before it answer "unknown" without spoiling the rest.
+        for month in 0..<12 {
+            guard let start = calendar.date(byAdding: .month, value: month, to: yearStart), start < end,
+                  let next = calendar.date(byAdding: .month, value: 1, to: start) else { continue }
+            let interval = DateInterval(start: start, end: min(next, end))
+            guard case .buckets(let buckets) = await reader.buckets(in: interval, minutes: 24 * 60) else { continue }
+            for bucket in buckets {
+                monthlyMeters[month] += max(bucket.meters, 0)
+                monthlySteps[month] += max(bucket.steps, 0)
+                if bucket.steps > 0 {
+                    daysWithSteps += 1
+                    anything = true
+                }
+                if bucket.steps > bestSteps {
+                    bestSteps = bucket.steps
+                    bestDay = bucket.start
+                }
+            }
+        }
+        guard anything else { return nil }
+        return YearReviewStats.HealthYear(
+            monthlyMeters: monthlyMeters,
+            monthlySteps: monthlySteps,
+            steps: Int(monthlySteps.reduce(0, +).rounded()),
+            meters: monthlyMeters.reduce(0, +),
+            daysWithSteps: daysWithSteps,
+            bestDay: bestDay,
+            bestDaySteps: Int(bestSteps.rounded())
+        )
+    }
+}

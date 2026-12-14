@@ -127,6 +127,9 @@ enum YearReviewCopyKey: String, CaseIterable, Sendable {
     case countriesStampsCities = "countries.stamps.cities"
     case countriesStampDaysOne = "countries.stamp.days.one"
     case countriesStampDaysOther = "countries.stamp.days.other"
+    case countriesStampHoursOne = "countries.stamp.hours.one"
+    case countriesStampHoursOther = "countries.stamp.hours.other"
+    case countriesStampTransit = "countries.stamp.transit"
     case countriesStampsMore = "countries.stamps.more"
     case countriesEmpty = "countries.empty"
 
@@ -140,6 +143,7 @@ enum YearReviewCopyKey: String, CaseIterable, Sendable {
     case citiesLegendMore = "cities.legend.more"
     case citiesFooterOne = "cities.footer.one"
     case citiesFooterOther = "cities.footer.other"
+    case citiesListDays = "cities.list.days"
     case citiesEmptyTitle = "cities.empty.title"
     case citiesEmptyNote = "cities.empty.note"
 
@@ -183,6 +187,20 @@ enum YearReviewCopyKey: String, CaseIterable, Sendable {
     case transportMedalDays = "transport.medal.days"
     case transportMedalDaysLine1 = "transport.medal.days.line1"
     case transportMedalDaysLine2 = "transport.medal.days.line2"
+
+    // on foot
+    case footTitleLine1 = "foot.title.line1"
+    case footTitleLine2 = "foot.title.line2"
+    case footTotalCaption = "foot.total.caption"
+    case footMonthsLabel = "foot.months.label"
+    case footMonthsPeak = "foot.months.peak"
+    case footMonthsEmpty = "foot.months.empty"
+    case footStepsCaption = "foot.steps.caption"
+    case footAverageCaption = "foot.average.caption"
+    case footBestCaption = "foot.best.caption"
+    case footWalking = "foot.walking"
+    case footRunning = "foot.running"
+    case footRunningShort = "foot.runningShort"
 
     // rhythm
     case rhythmTitleLine1 = "rhythm.title.line1"
@@ -283,6 +301,7 @@ enum YearReviewCopyKeys {
         "countries.bar.caption.others",
         "countries.bar.caption.othersOnly",
         "countries.stamp.days",
+        "countries.stamp.hours",
         "cities.title",
         "cities.footer",
         "transport.pass.flights",

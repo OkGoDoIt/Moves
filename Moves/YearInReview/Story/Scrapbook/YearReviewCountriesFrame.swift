@@ -221,8 +221,8 @@ struct YearReviewCountryCard: View {
     }
 
     @ViewBuilder private var silhouette: some View {
-        if let world = context.world {
-            YearReviewWash(shape: YearReviewCountrySilhouette(world: world, code: card.country.id),
+        if YearReviewCountrySilhouette.has(card.country.id, world: context.world) {
+            YearReviewWash(shape: YearReviewCountrySilhouette(world: context.world, code: card.country.id),
                            hex: colorHex, fine: true, edge: 2, opacity: 0.22)
                 .frame(width: 220, height: 220)
                 .at(width - 236, Self.height - 250)
@@ -387,7 +387,7 @@ struct YearReviewPassportStamp: View {
 
     @ViewBuilder private var art: some View {
         if let code = stamp.countryCode {
-            if let world, world.country(code) != nil {
+            if YearReviewCountrySilhouette.has(code, world: world) {
                 YearReviewCountrySilhouette(world: world, code: code)
                     .fill(YearReviewPalette.cardColor.opacity(0.92))
             } else {

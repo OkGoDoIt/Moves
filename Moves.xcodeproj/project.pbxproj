@@ -267,6 +267,7 @@
 		W110000130B0000100000005 /* WebhookSyncTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = W110000130B0000100000004 /* WebhookSyncTests.swift */; };
 		FC00000130C0000100000007 /* YearReviewContract.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC00000130C0000100000006 /* YearReviewContract.swift */; };
 		FC00000130C0000100000009 /* YearReviewCopy.json in Resources */ = {isa = PBXBuildFile; fileRef = FC00000130C0000100000008 /* YearReviewCopy.json */; };
+		FC00000130C000010000008A /* CountryOutlines.json in Resources */ = {isa = PBXBuildFile; fileRef = FC00000130C0000100000089 /* CountryOutlines.json */; };
 		FC00000130C000010000000B /* YearReviewCopy.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC00000130C000010000000A /* YearReviewCopy.swift */; };
 		FC00000130C000010000000D /* YearReviewFlowCopy.json in Resources */ = {isa = PBXBuildFile; fileRef = FC00000130C000010000000C /* YearReviewFlowCopy.json */; };
 		FC00000130C000010000000F /* AirportIndex.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC00000130C000010000000E /* AirportIndex.swift */; };
@@ -673,6 +674,7 @@
 		W110000130B0000100000004 /* WebhookSyncTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WebhookSyncTests.swift; sourceTree = "<group>"; };
 		FC00000130C0000100000006 /* YearReviewContract.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "YearReviewContract.swift"; sourceTree = "<group>"; };
 		FC00000130C0000100000008 /* YearReviewCopy.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = "YearReviewCopy.json"; sourceTree = "<group>"; };
+		FC00000130C0000100000089 /* CountryOutlines.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = "CountryOutlines.json"; sourceTree = "<group>"; };
 		FC00000130C000010000000A /* YearReviewCopy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "YearReviewCopy.swift"; sourceTree = "<group>"; };
 		FC00000130C000010000000C /* YearReviewFlowCopy.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = "YearReviewFlowCopy.json"; sourceTree = "<group>"; };
 		FC00000130C000010000000E /* AirportIndex.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "AirportIndex.swift"; sourceTree = "<group>"; };
@@ -1216,6 +1218,7 @@
 				FC00000130C0000100000003 /* Flow */,
 				FC00000130C0000100000004 /* Fonts */,
 				FC00000130C0000100000005 /* Story */,
+				FC00000130C0000100000089 /* CountryOutlines.json */,
 				FC00000130C0000100000006 /* YearReviewContract.swift */,
 				FC00000130C0000100000008 /* YearReviewCopy.json */,
 				FC00000130C000010000000A /* YearReviewCopy.swift */,
@@ -1602,6 +1605,7 @@
 				F510919F1BDA03EE24E59E20 /* ExplorationCountryBoundaries.json in Resources */,
 				F8000001308000020000000B /* WorldCities.tsv in Resources */,
 				FC00000130C0000100000009 /* YearReviewCopy.json in Resources */,
+				FC00000130C000010000008A /* CountryOutlines.json in Resources */,
 				FC00000130C000010000000D /* YearReviewFlowCopy.json in Resources */,
 				FC00000130C0000100000011 /* Airports.tsv in Resources */,
 				FC00000130C0000100000033 /* BarlowCondensed-ExtraBold.ttf in Resources */,
@@ -2010,7 +2014,7 @@
 				CLANG_ENABLE_OBJC_WEAK = NO;
 				CODE_SIGN_ENTITLEMENTS = QuickLookThumbnails/QuickLookThumbnails.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 108;
+				CURRENT_PROJECT_VERSION = 109;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = QuickLookThumbnails/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
@@ -2033,7 +2037,7 @@
 				CLANG_ENABLE_OBJC_WEAK = NO;
 				CODE_SIGN_ENTITLEMENTS = QuickLookThumbnails/QuickLookThumbnails.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 108;
+				CURRENT_PROJECT_VERSION = 109;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = QuickLookThumbnails/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
@@ -2182,7 +2186,7 @@
 				ASSETCATALOG_COMPILER_INCLUDE_ALL_APPICON_ASSETS = YES;
 				CODE_SIGN_ENTITLEMENTS = Moves/Moves.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 108;
+				CURRENT_PROJECT_VERSION = 109;
 				DEVELOPMENT_ASSET_PATHS = "\"Moves/Preview Content\"";
 				ENABLE_PREVIEWS = YES;
 				ENABLE_USER_SCRIPT_SANDBOXING = NO;
@@ -2231,7 +2235,7 @@
 				ASSETCATALOG_COMPILER_INCLUDE_ALL_APPICON_ASSETS = YES;
 				CODE_SIGN_ENTITLEMENTS = Moves/Moves.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 108;
+				CURRENT_PROJECT_VERSION = 109;
 				DEVELOPMENT_ASSET_PATHS = "\"Moves/Preview Content\"";
 				ENABLE_PREVIEWS = YES;
 				ENABLE_USER_SCRIPT_SANDBOXING = NO;
@@ -2279,7 +2283,7 @@
 				CLANG_ENABLE_OBJC_WEAK = NO;
 				CODE_SIGN_ENTITLEMENTS = QuickLookPreview/QuickLookPreview.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 108;
+				CURRENT_PROJECT_VERSION = 109;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = QuickLookPreview/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
@@ -2351,7 +2355,7 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_ENTITLEMENTS = "Moves Watch App/MovesWatch.entitlements";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 108;
+				CURRENT_PROJECT_VERSION = 109;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = "Moves Watch App/Info.plist";
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -2377,7 +2381,7 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_ENTITLEMENTS = "Moves Watch App/MovesWatch.entitlements";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 108;
+				CURRENT_PROJECT_VERSION = 109;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = "Moves Watch App/Info.plist";
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -2403,7 +2407,7 @@
 				APPLICATION_EXTENSION_API_ONLY = YES;
 				CODE_SIGN_ENTITLEMENTS = "Moves Widgets/MovesWidgets.entitlements";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 108;
+				CURRENT_PROJECT_VERSION = 109;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = "Moves Widgets/MovesWidgets-Info.plist";
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -2429,7 +2433,7 @@
 				APPLICATION_EXTENSION_API_ONLY = YES;
 				CODE_SIGN_ENTITLEMENTS = "Moves Widgets/MovesWidgets.entitlements";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 108;
+				CURRENT_PROJECT_VERSION = 109;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = "Moves Widgets/MovesWidgets-Info.plist";
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -2455,7 +2459,7 @@
 				APPLICATION_EXTENSION_API_ONLY = YES;
 				CODE_SIGN_ENTITLEMENTS = "Moves Widgets/MovesWidgets.entitlements";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 108;
+				CURRENT_PROJECT_VERSION = 109;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = "Moves Widgets/MovesWidgets-Info.plist";
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -2482,7 +2486,7 @@
 				APPLICATION_EXTENSION_API_ONLY = YES;
 				CODE_SIGN_ENTITLEMENTS = "Moves Widgets/MovesWidgets.entitlements";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 108;
+				CURRENT_PROJECT_VERSION = 109;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = "Moves Widgets/MovesWidgets-Info.plist";
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -2510,7 +2514,7 @@
 				CLANG_ENABLE_OBJC_WEAK = NO;
 				CODE_SIGN_ENTITLEMENTS = QuickLookPreview/QuickLookPreview.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 108;
+				CURRENT_PROJECT_VERSION = 109;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = QuickLookPreview/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 26.0;

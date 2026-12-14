@@ -1,5 +1,161 @@
 import SwiftUI
 
+/// Chapter 5: on foot. How far, month by month as painted bars, and the steps behind it on
+/// three notes.
+struct YearReviewOnFootFrame: View {
+    var context: YearReviewStoryContext
+
+    private static let green = YearReviewPalette.green
+
+    var body: some View {
+        let model = YearReviewFootModel(stats: context.stats, units: context.units)
+        return YearReviewScrapbookPage {
+            YearReviewChapterHeader(
+                number: 5, tint: .mint,
+                line1: YearReviewCopyKey.footTitleLine1.text(), line2: YearReviewCopyKey.footTitleLine2.text(),
+                titleSize: 116, brush: (x: 40, y: 296, width: 470, height: 70, seed: 21))
+            YearReviewIcon(name: .walk, size: 190, hex: Self.green, lineWidth: 3.4)
+                .at(820, 150, rotate: 6)
+            total(model)
+            months(model)
+                .at(40, 700, rotate: -1)
+            YearReviewTape(tint: .yellow, width: 170)
+                .at(450, 676, rotate: 3)
+            notes(model)
+            lines(model)
+        }
+    }
+
+    private func total(_ model: YearReviewFootModel) -> some View {
+        ZStack(alignment: .topLeading) {
+            YearReviewNumberWithUnit(number: model.totalNumber, unit: context.units.short, size: 190, unitSize: 76)
+                .at(60, 410, rotate: -2)
+            YearReviewLine.hand(model.totalCaption, 48, width: 700)
+                .at(70, 590, rotate: -2)
+        }
+    }
+
+    // MARK: Months
+
+    private static let floor: CGFloat = 420
+    private static let tallest: CGFloat = 270
+
+    private func months(_ model: YearReviewFootModel) -> some View {
+        ZStack(alignment: .topLeading) {
+            YearReviewCard(edge: .torn, seed: 31)
+                .frame(width: 1000, height: 520)
+            YearReviewLine.caps(model.monthsLabel, 26, color: YearReviewPalette.fadedInkColor, tracking: 2, width: 420)
+                .at(44, 34)
+            if model.hasMonths {
+                ForEach(0..<12, id: \.self) { month in
+                    bar(model, month: month)
+                }
+                peak(model)
+            } else {
+                YearReviewLine.hand(model.monthsEmpty, 44, color: YearReviewPalette.fadedInkColor, width: 700, alignment: .center)
+                    .at(150, 220)
+            }
+        }
+        .frame(width: 1000, height: 520, alignment: .topLeading)
+    }
+
+    private static func barX(_ month: Int) -> CGFloat { 62 + CGFloat(month) * 76 }
+
+    private func bar(_ model: YearReviewFootModel, month: Int) -> some View {
+        let height = max(CGFloat(model.monthHeights[month]) * Self.tallest, 6)
+        let isPeak = month == model.peakMonth
+        return ZStack(alignment: .topLeading) {
+            YearReviewWash(shape: RoundedRectangle(cornerRadius: 7), hex: isPeak ? YearReviewPalette.red : Self.green,
+                           fine: true, edge: 2)
+                .frame(width: 52, height: height)
+                .at(Self.barX(month), Self.floor - height)
+            YearReviewLine(text: model.monthInitials[month],
+                           font: isPeak ? YearReviewFont.number(34) : YearReviewFont.caps(34),
+                           color: isPeak ? Color(yearReviewHex: YearReviewPalette.penRed) : YearReviewPalette.softInkColor,
+                           lineHeight: 38, width: 52, alignment: .center)
+                .at(Self.barX(month), Self.floor + 18)
+        }
+    }
+
+    @ViewBuilder
+    private func peak(_ model: YearReviewFootModel) -> some View {
+        if let month = model.peakMonth {
+            let top = Self.floor - max(CGFloat(model.monthHeights[month]) * Self.tallest, 6)
+            let x = Self.barX(month)
+            // Words above the tallest bar, toward the side with room.
+            if x > 500 {
+                YearReviewLine.hand(model.peakLabel, 40, width: 440, alignment: .trailing)
+                    .at(x + 52 - 440, max(top - 60, 70))
+            } else {
+                YearReviewLine.hand(model.peakLabel, 40, width: 440, alignment: .leading)
+                    .at(x, max(top - 60, 70))
+            }
+        }
+    }
+
+    // MARK: Notes
+
+    @ViewBuilder
+    private func notes(_ model: YearReviewFootModel) -> some View {
+        if let steps = model.steps {
+            note(number: steps, caption: model.stepsCaption, hex: YearReviewPalette.sticky, icon: .steps)
+                .at(50, 1270, rotate: -4)
+        }
+        if let average = model.averageSteps {
+            note(number: average, caption: model.averageCaption, hex: YearReviewPalette.card, icon: .walk)
+                .at(380, 1290, rotate: 2)
+            YearReviewTape(tint: .blue, width: 120)
+                .at(470, 1272, rotate: -6)
+        }
+        if let best = model.bestDaySteps, let caption = model.bestDayCaption {
+            note(number: best, caption: caption, hex: 0xF6C9C4, icon: .star)
+                .at(710, 1262, rotate: -2)
+            YearReviewTape(tint: .kraft, width: 120)
+                .at(800, 1244, rotate: 5)
+        }
+    }
+
+    private func note(number: String, caption: String, hex: UInt32, icon: YearReviewIconName) -> some View {
+        ZStack(alignment: .topLeading) {
+            YearReviewStickyShape()
+                .fill(Color(yearReviewHex: hex))
+                .shadow(color: YearReviewPalette.shadowColor(0.22), radius: 9, x: 0, y: 12)
+            YearReviewIcon(name: icon, size: 52)
+                .at(26, 24)
+            YearReviewLine.number(number, 80, width: 270)
+                .at(26, 92)
+            Text(caption)
+                .font(YearReviewFont.hand(36))
+                .foregroundStyle(YearReviewPalette.inkColor)
+                .lineLimit(2)
+                .minimumScaleFactor(0.6)
+                .frame(width: 270, alignment: .topLeading)
+                .at(26, 172)
+        }
+        .frame(width: 320, height: 260, alignment: .topLeading)
+    }
+
+    // MARK: Lines
+
+    private func lines(_ model: YearReviewFootModel) -> some View {
+        VStack(alignment: .leading, spacing: 18) {
+            if let walking = model.walkingLine {
+                HStack(spacing: 16) {
+                    YearReviewIcon(name: .walk, size: 58, hex: Self.green)
+                    YearReviewLine.hand(walking, 48, width: 820)
+                }
+            }
+            if let running = model.runningLine {
+                HStack(spacing: 16) {
+                    YearReviewIcon(name: .run, size: 58, hex: YearReviewPalette.orangeRed)
+                    YearReviewLine.hand(running, 48, width: 820)
+                }
+            }
+        }
+        .at(60, 1610, rotate: -1)
+    }
+}
+
 /// Chapter 4: how the distance was covered. A boarding pass for the flights, a notebook
 /// page of bars for the ground, a sticky note, and a medal.
 struct YearReviewGettingAroundFrame: View {

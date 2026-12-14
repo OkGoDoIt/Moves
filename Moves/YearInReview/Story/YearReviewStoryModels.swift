@@ -416,16 +416,28 @@ struct YearReviewCountriesModel {
         func daysText(_ days: Int) -> String {
             YearReviewCopyKey.countriesStampDaysOne.counted(days, ["days": YearReviewFormat.count(days)])
         }
-        if !others.isEmpty {
+        // Every country the year touched gets a stamp, a layover included: the counted ones
+        // with their days, then the ones passed through with their hours or "Transit".
+        var entries: [(code: String, name: String, label: String, region: String)] = others.map {
+            ($0.id, $0.name, daysText($0.days), $0.region)
+        }
+        for transit in stats.transitCountries {
+            let hours = Int(transit.hours.rounded())
+            let label = hours >= 1
+                ? YearReviewCopyKey.countriesStampHoursOne.counted(hours, ["hours": YearReviewFormat.count(hours)])
+                : YearReviewCopyKey.countriesStampTransit.text()
+            entries.append((transit.id, transit.name, label, YearReviewRegions.region(forCountryCode: transit.id)))
+        }
+        if !entries.isEmpty {
             stampsTitle = YearReviewCopyKey.countriesStampsTitle.text()
-            let shown = others.count > Self.maximumStamps ? Self.maximumStamps - 1 : others.count
-            stamps = others.prefix(shown).enumerated().map { offset, country in
-                Stamp(id: country.id, countryCode: country.id, hex: YearReviewPalette.countryColor(at: offset + 2),
-                      days: daysText(country.days), name: country.name)
+            let shown = entries.count > Self.maximumStamps ? Self.maximumStamps - 1 : entries.count
+            stamps = entries.prefix(shown).enumerated().map { offset, entry in
+                Stamp(id: entry.code, countryCode: entry.code, hex: YearReviewPalette.countryColor(at: offset + 2),
+                      days: entry.label, name: entry.name)
             }
-            let hidden = others.count - shown
+            let hidden = entries.count - shown
             moreStamps = hidden > 0 ? YearReviewCopyKey.countriesStampsMore.text(["count": YearReviewFormat.count(hidden)]) : nil
-            postmarkTop = YearReviewRegionName.text(others[0].region)
+            postmarkTop = YearReviewRegionName.text(entries[0].region)
         } else {
             stampsTitle = cities.isEmpty ? "" : YearReviewCopyKey.countriesStampsCities.text()
             stamps = cities.prefix(5).enumerated().map { offset, city in
@@ -498,15 +510,12 @@ struct YearReviewCitiesModel {
             return leftCount == rightCount ? left.offset < right.offset : leftCount > rightCount
         }.map(\.element)
 
-        // Cities are colored by country, so each grid keeps a country's dots together.
+        // Each list runs from the most days to the fewest.
         func byCountry(_ list: [YearReviewStats.City]) -> [YearReviewStats.City] {
-            func rank(_ city: YearReviewStats.City) -> Int {
-                stats.countries.firstIndex { $0.id == city.countryCode } ?? Int.max
-            }
-            return list.enumerated().sorted { left, right in
-                let a = rank(left.element)
-                let b = rank(right.element)
-                return a == b ? left.offset < right.offset : a < b
+            list.enumerated().sorted { left, right in
+                if left.element.days != right.element.days { return left.element.days > right.element.days }
+                if left.element.hours != right.element.hours { return left.element.hours > right.element.hours }
+                return left.offset < right.offset
             }.map(\.element)
         }
 
@@ -847,6 +856,90 @@ struct YearReviewTransportModel {
             x += barWidth + 2
         }
         return bars
+    }
+}
+
+// MARK: - On foot
+
+/// The walking chapter: how far on foot, month by month, and the steps behind it. Apple
+/// Health's numbers win when Moves may read them: Health counts every step the phone and
+/// watch saw, walks Moves never recorded as trips included.
+struct YearReviewFootModel {
+    var totalNumber: String
+    var totalCaption: String
+    var monthHeights: [Double]
+    var monthInitials: [String]
+    var peakMonth: Int?
+    var peakLabel: String
+    var monthsLabel: String
+    var monthsEmpty: String
+    /// Nil without a step count.
+    var steps: String?
+    var stepsCaption: String
+    var averageSteps: String?
+    var averageCaption: String
+    var bestDaySteps: String?
+    var bestDayCaption: String?
+    var walkingLine: String?
+    var runningLine: String?
+
+    var hasMonths: Bool { peakMonth != nil }
+
+    init(stats: YearReviewStats, units: YearReviewUnits, calendar: Calendar = .current) {
+        let health = stats.health
+        var months = health?.monthlyMeters ?? stats.footMonthlyMeters
+        while months.count < 12 { months.append(0) }
+        months = Array(months.prefix(12))
+        let total = health?.meters ?? months.reduce(0, +)
+        totalNumber = YearReviewFormat.distance(total, units)
+        totalCaption = YearReviewCopyKey.footTotalCaption.text(["unitPlural": units.plural])
+
+        let tallest = months.max() ?? 0
+        monthHeights = months.map { tallest > 0 ? max($0, 0) / tallest : 0 }
+        monthInitials = (0..<12).map { YearReviewFormat.monthInitial($0) }
+        if tallest > 0, let index = months.firstIndex(of: tallest) {
+            peakMonth = index
+            peakLabel = YearReviewCopyKey.footMonthsPeak.text([
+                "month": YearReviewFormat.monthName(index),
+                "distance": YearReviewFormat.distance(tallest, units),
+                "unit": units.short
+            ])
+        } else {
+            peakMonth = nil
+            peakLabel = ""
+        }
+        monthsLabel = YearReviewCopyKey.footMonthsLabel.text()
+        monthsEmpty = YearReviewCopyKey.footMonthsEmpty.text()
+
+        stepsCaption = YearReviewCopyKey.footStepsCaption.text()
+        averageCaption = YearReviewCopyKey.footAverageCaption.text()
+        if let health, health.steps > 0 {
+            steps = YearReviewFormat.count(health.steps)
+            let days = max(health.daysWithSteps, 1)
+            averageSteps = YearReviewFormat.count(Int((Double(health.steps) / Double(days)).rounded()))
+            if let day = health.bestDay, health.bestDaySteps > 0 {
+                bestDaySteps = YearReviewFormat.count(health.bestDaySteps)
+                bestDayCaption = YearReviewCopyKey.footBestCaption.text(
+                    ["date": day.formatted(.dateTime.month(.abbreviated).day())])
+            }
+        } else if let counted = stats.steps, counted.count > 0 {
+            steps = YearReviewFormat.count(counted.count)
+        }
+
+        let walking = stats.modes.first { $0.id == "walking" }
+        if let walking, walking.seconds > 0 {
+            walkingLine = YearReviewCopyKey.footWalking.text(["duration": YearReviewFormat.duration(walking.seconds)])
+        }
+        let running = stats.storyMeters(ofMode: "running")
+        if running >= YearReviewFormat.marathonMeters {
+            runningLine = YearReviewCopyKey.footRunning.text([
+                "distance": YearReviewFormat.distance(running, units), "unit": units.short,
+                "times": YearReviewFormat.decimal(running / YearReviewFormat.marathonMeters, places: 1)
+            ])
+        } else if running > 0 {
+            runningLine = YearReviewCopyKey.footRunningShort.text(
+                ["distance": YearReviewFormat.distance(running, units), "unit": units.short])
+        }
     }
 }
 

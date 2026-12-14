@@ -323,13 +323,81 @@ struct YearReviewLandShape: Shape {
     }
 }
 
-/// A country's silhouette for a stamp; empty when the borders do not have it.
+/// A country's silhouette for a stamp: the detailed outline from `CountryOutlines.json`
+/// (Natural Earth 10m, built by `Scripts/build-country-outlines.py`), else the map
+/// borders' rough one, else nothing.
 struct YearReviewCountrySilhouette: Shape {
-    var world: YearReviewWorld
+    var world: YearReviewWorld?
     var code: String
 
     func path(in rect: CGRect) -> Path {
-        world.silhouette(of: code, in: rect) ?? Path()
+        if let outline = YearReviewCountryOutlines.shared?.outline(code) {
+            return outline.path(in: rect)
+        }
+        return world?.silhouette(of: code, in: rect) ?? Path()
+    }
+
+    /// Whether either source has this country.
+    static func has(_ code: String, world: YearReviewWorld?) -> Bool {
+        YearReviewCountryOutlines.shared?.outline(code) != nil || world?.country(code) != nil
+    }
+}
+
+/// Stamp outlines, one per country, in a unit box with y growing downward.
+final class YearReviewCountryOutlines: Sendable {
+    struct Outline: Sendable {
+        let width: CGFloat
+        let height: CGFloat
+        let rings: [[CGPoint]]
+
+        /// Fitted into `rect` without stretching, centered.
+        func path(in rect: CGRect) -> Path {
+            let scale = min(rect.width / max(width, 0.0001), rect.height / max(height, 0.0001))
+            let offsetX = rect.minX + (rect.width - width * scale) / 2
+            let offsetY = rect.minY + (rect.height - height * scale) / 2
+            var path = Path()
+            for ring in rings {
+                path.addLines(ring.map { CGPoint(x: offsetX + $0.x * scale, y: offsetY + $0.y * scale) })
+                path.closeSubpath()
+            }
+            return path
+        }
+    }
+
+    private let outlines: [String: Outline]
+
+    static let shared: YearReviewCountryOutlines? = {
+        guard let url = Bundle.main.url(forResource: "CountryOutlines", withExtension: "json"),
+              let data = try? Data(contentsOf: url),
+              let file = try? JSONDecoder().decode(File.self, from: data) else { return nil }
+        var outlines: [String: Outline] = [:]
+        for (code, entry) in file.outlines {
+            let rings = entry.rings.compactMap { flat -> [CGPoint]? in
+                guard flat.count >= 8 else { return nil }
+                return stride(from: 0, to: flat.count - 1, by: 2).map { CGPoint(x: flat[$0], y: flat[$0 + 1]) }
+            }
+            guard !rings.isEmpty else { continue }
+            outlines[code.uppercased()] = Outline(width: entry.w, height: entry.h, rings: rings)
+        }
+        return outlines.isEmpty ? nil : YearReviewCountryOutlines(outlines: outlines)
+    }()
+
+    private init(outlines: [String: Outline]) {
+        self.outlines = outlines
+    }
+
+    func outline(_ code: String) -> Outline? {
+        outlines[code.uppercased()]
+    }
+
+    private struct File: Decodable {
+        struct Entry: Decodable {
+            let w: CGFloat
+            let h: CGFloat
+            let rings: [[CGFloat]]
+        }
+
+        let outlines: [String: Entry]
     }
 }
 

@@ -21,11 +21,13 @@ enum YearReviewFrame: String, CaseIterable, Identifiable, Sendable {
     case countries
     case cities
     case gettingAround
+    case onFoot
     case rhythm
     case neonOverview
     case neonCountries
     case neonCities
     case neonGettingAround
+    case neonOnFoot
     case neonRhythm
 
     var id: String { rawValue }
@@ -33,8 +35,8 @@ enum YearReviewFrame: String, CaseIterable, Identifiable, Sendable {
     /// The two looks tell the same story, chapter for chapter.
     static func frames(for style: YearReviewStyle) -> [YearReviewFrame] {
         switch style {
-        case .scrapbook: return [.cover, .countries, .cities, .gettingAround, .rhythm]
-        case .neon: return [.neonOverview, .neonCountries, .neonCities, .neonGettingAround, .neonRhythm]
+        case .scrapbook: return [.cover, .countries, .cities, .gettingAround, .onFoot, .rhythm]
+        case .neon: return [.neonOverview, .neonCountries, .neonCities, .neonGettingAround, .neonOnFoot, .neonRhythm]
         }
     }
 }
@@ -66,6 +68,8 @@ struct YearReviewFrameView: View {
             YearReviewCitiesFrame(context: context)
         case .gettingAround:
             YearReviewGettingAroundFrame(context: context)
+        case .onFoot:
+            YearReviewOnFootFrame(context: context)
         case .rhythm:
             YearReviewRhythmFrame(context: context)
         case .neonOverview:
@@ -76,6 +80,8 @@ struct YearReviewFrameView: View {
             YearReviewNeonCitiesFrame(context: context)
         case .neonGettingAround:
             YearReviewNeonGettingAroundFrame(context: context)
+        case .neonOnFoot:
+            YearReviewNeonOnFootFrame(context: context)
         case .neonRhythm:
             YearReviewNeonRhythmFrame(context: context)
         }

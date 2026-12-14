@@ -60,7 +60,37 @@ struct YearReviewStats: Equatable, Sendable {
 
     var confidence: Confidence
 
+    /// Every other country the year passed through: a stay too short to count, or an
+    /// airport a flight left from or landed at. These get a passport stamp, never a count.
+    var transitCountries: [Transit] = []
+    /// Walking and running distance by month, January...December, from the timeline.
+    var footMonthlyMeters: [Double] = Array(repeating: 0, count: 12)
+    /// Apple Health's own count of walking, when Moves may read it. Added by the flow after
+    /// the stats are built; nil without access.
+    var health: HealthYear?
+
     var totalMeters: Double { groundMeters + air.meters }
+
+    struct Transit: Equatable, Sendable, Identifiable {
+        /// ISO 3166-1 alpha-2, uppercase.
+        var id: String
+        var name: String
+        /// Hours of stays there; 0 for a country seen only from its airport.
+        var hours: Double
+    }
+
+    /// Steps and walking distance from Apple Health for the year.
+    struct HealthYear: Equatable, Sendable {
+        /// Walking and running meters, January...December.
+        var monthlyMeters: [Double]
+        var monthlySteps: [Double]
+        var steps: Int
+        var meters: Double
+        /// Days with any steps recorded.
+        var daysWithSteps: Int
+        var bestDay: Date?
+        var bestDaySteps: Int
+    }
     var qualifyingCities: [City] { cities.filter(\.qualifies) }
 
     struct Mode: Equatable, Sendable, Identifiable {
@@ -157,8 +187,9 @@ struct YearReviewStats: Equatable, Sendable {
         var longitude: Double
         /// Stays add up to `YearReviewRules.minimumCityStay` and the person has not hidden it.
         var qualifies: Bool
-        /// `PHAsset` local identifiers of photos taken there this year, best first, at most 6.
-        /// Never from inside a privacy zone.
+        /// `PHAsset` local identifiers of photos taken there this year, spread over the time
+        /// spent there, at most `YearReviewTuning.photosPerCity`. Never from inside a
+        /// privacy zone. The story ranks them by how they look (`YearReviewPhotoPicker`).
         var photoAssetIDs: [String]
     }
 

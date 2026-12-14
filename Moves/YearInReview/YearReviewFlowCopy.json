@@ -23,6 +23,10 @@
   "flow.intro.seeStory": "See your year",
   "flow.intro.skip": "Skip questions",
 
+  "flow.health.header": "Walking",
+  "flow.health.ask": "Use steps from Apple Health",
+  "flow.health.footer": "Your story counts every walk and step your iPhone and Apple Watch saw.",
+
   "flow.flights.header": "Confirmed flights",
   "flow.flights.count.one": "1 flight from your confirmations",
   "flow.flights.count.other": "{count} flights from your confirmations",

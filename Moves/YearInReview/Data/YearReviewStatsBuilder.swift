@@ -47,6 +47,7 @@ enum YearReviewStatsBuilder {
         var unidentifiedMeters = 0.0
         var unidentifiedSeconds: TimeInterval = 0
         var monthly = Array(repeating: 0.0, count: 12)
+        var footMonthly = Array(repeating: 0.0, count: 12)
         for item in analysis.ground {
             let meters = max(item.part.meters, 0)
             let seconds = max(item.part.duration, 0)
@@ -57,6 +58,10 @@ enum YearReviewStatsBuilder {
                 unidentifiedMeters += meters
                 unidentifiedSeconds += seconds
             case .mode(let id, let option):
+                if id == "walking" || id == "running" {
+                    let month = calendar.component(.month, from: item.part.dayStart)
+                    if footMonthly.indices.contains(month - 1) { footMonthly[month - 1] += meters }
+                }
                 var draft = drafts[id] ?? ModeDraft(id: id, option: option)
                 draft.meters += meters
                 draft.seconds += seconds
@@ -117,7 +122,8 @@ enum YearReviewStatsBuilder {
             questionsOpen: questions.count
         )
 
-        return YearReviewStats(
+        let air = YearReviewFlights.air(resolution, deltaFraction: airDelta)
+        var stats = YearReviewStats(
             year: year,
             builtAt: now,
             activeDays: activeDays.count,
@@ -128,7 +134,7 @@ enum YearReviewStatsBuilder {
             modes: modes,
             unidentifiedMeters: unidentifiedMeters,
             unidentifiedSeconds: unidentifiedSeconds,
-            air: YearReviewFlights.air(resolution, deltaFraction: airDelta),
+            air: air,
             steps: steps(source: source, analysis: analysis),
             countries: places.countries,
             cities: places.cities,
@@ -136,6 +142,31 @@ enum YearReviewStatsBuilder {
             rhythm: rhythm(analysis: analysis, groundSeconds: groundSeconds),
             confidence: confidence
         )
+        stats.footMonthlyMeters = footMonthly
+        stats.transitCountries = Self.transits(places: places, air: air)
+        return stats
+    }
+
+    /// Every country the year touched that does not count as visited: short stays, and
+    /// the airports flights left from or landed at. Most hours first, airports last.
+    static func transits(places: YearReviewPlaces, air: YearReviewStats.Air) -> [YearReviewStats.Transit] {
+        let counted = Set(places.countries.map(\.id))
+        var hours: [String: Double] = [:]
+        for (code, seconds) in places.passedThroughSeconds where !counted.contains(code) {
+            hours[code, default: 0] += seconds / 3600
+        }
+        for flight in air.flights {
+            for code in [flight.from.countryCode, flight.to.countryCode].compactMap({ $0?.uppercased() })
+            where !counted.contains(code) && hours[code] == nil {
+                hours[code] = 0
+            }
+        }
+        return hours
+            .map { YearReviewStats.Transit(id: $0.key, name: PlacesGeography.countryName(forCountryCode: $0.key), hours: $0.value) }
+            .sorted {
+                if $0.hours != $1.hours { return $0.hours > $1.hours }
+                return $0.name < $1.name
+            }
     }
 
     // MARK: Modes

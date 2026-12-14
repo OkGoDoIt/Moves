@@ -12,7 +12,8 @@ December 2026 against the scrapbook mockups and a copy of Roger's own history.
 | Copy | `YearReviewCopy.swift`, `YearReviewCopy.json`, `YearReviewFlowCopy.json` | Every word on screen, as key → text with `{placeholders}`. Edit the JSON, not the views |
 | Data | `Data/` | Reads the store on its own context, applies answers and confirmed flights, builds stats and questions. `Airports.tsv` is OurAirports (public domain) |
 | Flow | `Flow/` | Entry from Insights → intro → questions → "Check the facts" → story. Flight confirmations file import |
-| Story | `Story/` | Two looks of the same five chapters at 1080×1920 (cover, countries, cities, getting around, rhythm): `Scrapbook/` and `Neon/`, both built from the models in `YearReviewStoryModels.swift`, so a chapter added to one look belongs in the other too. Style kit, renderer, share |
+| Story | `Story/` | Two looks of the same six chapters at 1080×1920 (cover, countries, cities, getting around, on foot, rhythm): `Scrapbook/` and `Neon/`, both built from the models in `YearReviewStoryModels.swift`, so a chapter added to one look belongs in the other too. Style kit, renderer, share |
+| Stamp outlines | `CountryOutlines.json` | One detailed outline per country (Natural Earth 10m, public domain), built by `Scripts/build-country-outlines.py`. The map borders are too coarse for a country on its own |
 
 ## Rules
 
@@ -28,8 +29,17 @@ December 2026 against the scrapbook mockups and a copy of Roger's own history.
 - Answers and confirmed flights live in Application Support/YearReview. **This feature
   never writes to the timeline store.**
 - Hours and weekdays are shown only when 60% of ground time has a known way of travel.
+- Every country the year touched gets a passport stamp, a layover or a short stay
+  included (`YearReviewStats.transitCountries`: stays under 16 hours, and the airports of
+  counted flights). They get a stamp, never a count.
+- The cities chapter lists the cities by name, most days first (`YearReviewListLayout`).
+- The walking chapter prefers Apple Health's steps and walking distance (read a month at
+  a time by `YearReviewHealthLoader`) and falls back to the timeline's walking and running.
+  The intro offers Health access when Moves has never asked.
 - Frames draw names and numbers only: no raw routes, no heat map. Photos never come from
-  stays at Home or Work.
+  stays at Home or Work. Up to 36 photos per city are offered, spread over the time spent
+  there; `YearReviewPhotoPicker` scores them on the phone with Vision's aesthetics request
+  and drops screenshots and utility shots (receipts, documents).
 - Confirmed flights come from a JSON file made outside the app (`{"flights":[{"date":
   "2026-03-14","flight":"XX 12","from":"SFO","to":"NRT","depart_local":…,"status":"flown"}]}`).
   A person's real ledger is private and must never be committed here.

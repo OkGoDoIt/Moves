@@ -25,10 +25,12 @@ enum YearReviewTuning {
     static let cityNameCount = 4
     /// The names never change a number, but they are on every frame.
     static let cityNamesImpact = 0.05
-    static let photosPerCity = 6
+    /// Photos offered for a city, spread over the time spent there; the story scores them
+    /// on the phone and the best one goes on the polaroid.
+    static let photosPerCity = 36
     /// With less identified time moving than this, hours of the day say nothing.
     static let minimumRhythmSeconds: TimeInterval = 10 * 3600
-    /// Photos copied from one stay; a city shows six.
+    /// Photos copied from one stay.
     static let photosPerStay = 12
 
     /// A confirmed flight the timeline did not record lasts its distance at this speed
@@ -269,6 +271,8 @@ struct YearReviewAnalysis {
 struct YearReviewPlaces {
     var cities: [YearReviewStats.City] = []
     var countries: [YearReviewStats.Country] = []
+    /// Time in every country with any stay in the year, counted or not.
+    var passedThroughSeconds: [String: TimeInterval] = [:]
 
     private struct CityDraft {
         var name: String
@@ -407,7 +411,7 @@ struct YearReviewPlaces {
             if $0.hours != $1.hours { return $0.hours > $1.hours }
             return $0.id < $1.id
         }
-        return YearReviewPlaces(cities: cities, countries: countries)
+        return YearReviewPlaces(cities: cities, countries: countries, passedThroughSeconds: countrySeconds)
     }
 
     /// Days of the year up to and including today; the whole year once it is over.
