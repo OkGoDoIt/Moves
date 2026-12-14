@@ -11,7 +11,8 @@ struct YearReviewIntroView: View {
             Section {
                 YearReviewLead(
                     title: YearReviewFlowKey.introTitle.text(["year": YearReviewFlowFormat.year(session.year)]),
-                    message: YearReviewFlowKey.introBody.text()
+                    // Why the questions matter, said only when there are some.
+                    message: session.questions.isEmpty ? "" : YearReviewFlowKey.introBody.text()
                 )
             }
             Section {

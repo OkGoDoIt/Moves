@@ -830,11 +830,8 @@ struct YearReviewNeonGettingAroundFrame: View {
                 self.row(row)
                     .at(10, 100 + CGFloat(index) * 88)
             }
-            if let footnote = model.footnote {
-                YearReviewLine(text: footnote, font: YearReviewFont.neon(22), color: YearReviewNeon.label,
-                               lineHeight: 30, width: 960)
-                    .at(10, 100 + CGFloat(rows.count) * 88 + 4)
-            }
+            // No footnote: it explains the scrapbook's hatching, and here the "Not sure"
+            // row is a dashed tube that names itself.
         }
         .frame(width: 980, height: 660, alignment: .topLeading)
     }
