@@ -144,6 +144,15 @@ enum YearReviewFormat {
             ["from": twelve(start), "fromPeriod": period(start), "to": twelve(end), "toPeriod": period(end)])
     }
 
+    /// A clock face's mark for an hour: "12 AM", "6 AM", "12 PM", "6 PM", or "0", "6", "12", "18".
+    static func hourLabel(_ hour: Int, uses12HourClock: Bool = prefers12HourClock,
+                          calendar: Calendar = .autoupdatingCurrent) -> String {
+        let value = ((hour % 24) + 24) % 24
+        guard uses12HourClock else { return String(value) }
+        let twelve = value % 12 == 0 ? 12 : value % 12
+        return "\(twelve) \(value < 12 ? calendar.amSymbol : calendar.pmSymbol)"
+    }
+
     static var prefers12HourClock: Bool {
         let format = DateFormatter.dateFormat(fromTemplate: "j", options: 0, locale: Locale.autoupdatingCurrent) ?? ""
         return format.contains("a")

@@ -315,6 +315,7 @@
 		FC00000130C000010000006C /* YearReviewStamps.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC00000130C000010000006B /* YearReviewStamps.swift */; };
 		FC00000130C000010000006E /* YearReviewWorld.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC00000130C000010000006D /* YearReviewWorld.swift */; };
 		FC00000130C0000100000070 /* YearReviewNeonOverviewFrame.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC00000130C000010000006F /* YearReviewNeonOverviewFrame.swift */; };
+		FC00000130C0000100000088 /* YearReviewNeonChapters.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC00000130C0000100000087 /* YearReviewNeonChapters.swift */; };
 		FC00000130C0000100000072 /* YearReviewCitiesFrame.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC00000130C0000100000071 /* YearReviewCitiesFrame.swift */; };
 		FC00000130C0000100000074 /* YearReviewCountriesFrame.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC00000130C0000100000073 /* YearReviewCountriesFrame.swift */; };
 		FC00000130C0000100000076 /* YearReviewCoverFrame.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC00000130C0000100000075 /* YearReviewCoverFrame.swift */; };
@@ -724,6 +725,7 @@
 		FC00000130C000010000006B /* YearReviewStamps.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "YearReviewStamps.swift"; sourceTree = "<group>"; };
 		FC00000130C000010000006D /* YearReviewWorld.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "YearReviewWorld.swift"; sourceTree = "<group>"; };
 		FC00000130C000010000006F /* YearReviewNeonOverviewFrame.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "YearReviewNeonOverviewFrame.swift"; sourceTree = "<group>"; };
+		FC00000130C0000100000087 /* YearReviewNeonChapters.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "YearReviewNeonChapters.swift"; sourceTree = "<group>"; };
 		FC00000130C0000100000071 /* YearReviewCitiesFrame.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "YearReviewCitiesFrame.swift"; sourceTree = "<group>"; };
 		FC00000130C0000100000073 /* YearReviewCountriesFrame.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "YearReviewCountriesFrame.swift"; sourceTree = "<group>"; };
 		FC00000130C0000100000075 /* YearReviewCoverFrame.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "YearReviewCoverFrame.swift"; sourceTree = "<group>"; };
@@ -1313,6 +1315,7 @@
 			isa = PBXGroup;
 			children = (
 				FC00000130C000010000006F /* YearReviewNeonOverviewFrame.swift */,
+				FC00000130C0000100000087 /* YearReviewNeonChapters.swift */,
 			);
 			path = Neon;
 			sourceTree = "<group>";
@@ -1786,6 +1789,7 @@
 				FC00000130C000010000006C /* YearReviewStamps.swift in Sources */,
 				FC00000130C000010000006E /* YearReviewWorld.swift in Sources */,
 				FC00000130C0000100000070 /* YearReviewNeonOverviewFrame.swift in Sources */,
+				FC00000130C0000100000088 /* YearReviewNeonChapters.swift in Sources */,
 				FC00000130C0000100000072 /* YearReviewCitiesFrame.swift in Sources */,
 				FC00000130C0000100000074 /* YearReviewCountriesFrame.swift in Sources */,
 				FC00000130C0000100000076 /* YearReviewCoverFrame.swift in Sources */,

@@ -94,9 +94,10 @@ final class YearReviewStatsTests: XCTestCase {
     /// a gap of days does not, and a trip to another city never does.
     func testTimeBetweenStopsInOneCityCountsAsBeingThere() throws {
         let source = Fixture.source(stays: [
-            // Two four-hour stops in Hue with a four-hour trip around town between them.
+            // Two four-hour stops in Hue, ten hours apart: 18 hours there, though the stops
+            // alone come to 8 and would not count.
             Fixture.stay("Hue", country: "VN", arrival: Fixture.date(2026, 2, 1, 8), hours: 4),
-            Fixture.stay("Hue", country: "VN", arrival: Fixture.date(2026, 2, 1, 16), hours: 4),
+            Fixture.stay("Hue", country: "VN", arrival: Fixture.date(2026, 2, 1, 22), hours: 4),
             // Then Da Lat the next morning: the night between the cities is nobody's.
             Fixture.stay("Da Lat", country: "VN", arrival: Fixture.date(2026, 2, 2, 9), hours: 5),
             // Back in Da Lat a week later: the week between is not filled.
@@ -105,7 +106,7 @@ final class YearReviewStatsTests: XCTestCase {
         let result = stats(source)
         let hue = try XCTUnwrap(result.cities.first { $0.id == "VN|hue" })
         let daLat = try XCTUnwrap(result.cities.first { $0.id == "VN|da lat" })
-        XCTAssertEqual(hue.hours, 12, accuracy: 0.001)
+        XCTAssertEqual(hue.hours, 18, accuracy: 0.001)
         XCTAssertTrue(hue.qualifies)
         XCTAssertEqual(daLat.hours, 10, accuracy: 0.001)
         XCTAssertFalse(daLat.qualifies)

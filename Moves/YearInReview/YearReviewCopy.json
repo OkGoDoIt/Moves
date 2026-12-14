@@ -185,7 +185,7 @@
   "rhythm.list.countries.other": "{count} countries",
   "rhythm.list.nextCountry": "country #{number}",
   "rhythm.list.beatGround": "beat {distance} ground {unit}",
-  "rhythm.list.beatStreak": "a {days}-day streak",
+  "rhythm.list.beatStreak": "{days} days in a row",
   "neon.kicker": "Moves · {year} · Year in review",
   "neon.title.line1": "My year",
   "neon.title.line2": "in light",

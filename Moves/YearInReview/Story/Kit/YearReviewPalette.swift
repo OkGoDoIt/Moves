@@ -79,6 +79,17 @@ enum YearReviewPalette {
         }
     }
 
+    /// `hex` moved `amount` (0...1) of the way toward `other`.
+    static func mix(_ hex: UInt32, with other: UInt32, amount: Double) -> UInt32 {
+        let t = min(max(amount, 0), 1)
+        func channel(_ shift: UInt32) -> UInt32 {
+            let a = Double((hex >> shift) & 0xFF)
+            let b = Double((other >> shift) & 0xFF)
+            return UInt32((a + (b - a) * t).rounded()) << shift
+        }
+        return channel(16) | channel(8) | channel(0)
+    }
+
     static func darker(_ hex: UInt32, by amount: Double) -> UInt32 {
         let keep = max(0.0, 1.0 - amount)
         let red = UInt32(Double((hex >> 16) & 0xFF) * keep)

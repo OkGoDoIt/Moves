@@ -23,13 +23,18 @@ enum YearReviewFrame: String, CaseIterable, Identifiable, Sendable {
     case gettingAround
     case rhythm
     case neonOverview
+    case neonCountries
+    case neonCities
+    case neonGettingAround
+    case neonRhythm
 
     var id: String { rawValue }
 
+    /// The two looks tell the same story, chapter for chapter.
     static func frames(for style: YearReviewStyle) -> [YearReviewFrame] {
         switch style {
         case .scrapbook: return [.cover, .countries, .cities, .gettingAround, .rhythm]
-        case .neon: return [.neonOverview]
+        case .neon: return [.neonOverview, .neonCountries, .neonCities, .neonGettingAround, .neonRhythm]
         }
     }
 }
@@ -65,6 +70,14 @@ struct YearReviewFrameView: View {
             YearReviewRhythmFrame(context: context)
         case .neonOverview:
             YearReviewNeonOverviewFrame(context: context)
+        case .neonCountries:
+            YearReviewNeonCountriesFrame(context: context)
+        case .neonCities:
+            YearReviewNeonCitiesFrame(context: context)
+        case .neonGettingAround:
+            YearReviewNeonGettingAroundFrame(context: context)
+        case .neonRhythm:
+            YearReviewNeonRhythmFrame(context: context)
         }
     }
 }

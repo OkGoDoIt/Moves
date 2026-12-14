@@ -12,7 +12,7 @@ December 2026 against the scrapbook mockups and a copy of Roger's own history.
 | Copy | `YearReviewCopy.swift`, `YearReviewCopy.json`, `YearReviewFlowCopy.json` | Every word on screen, as key → text with `{placeholders}`. Edit the JSON, not the views |
 | Data | `Data/` | Reads the store on its own context, applies answers and confirmed flights, builds stats and questions. `Airports.tsv` is OurAirports (public domain) |
 | Flow | `Flow/` | Entry from Insights → intro → questions → "Check the facts" → story. Flight confirmations file import |
-| Story | `Story/` | Scrapbook and neon frames at 1080×1920, style kit, renderer, share |
+| Story | `Story/` | Two looks of the same five chapters at 1080×1920 (cover, countries, cities, getting around, rhythm): `Scrapbook/` and `Neon/`, both built from the models in `YearReviewStoryModels.swift`, so a chapter added to one look belongs in the other too. Style kit, renderer, share |
 
 ## Rules
 
