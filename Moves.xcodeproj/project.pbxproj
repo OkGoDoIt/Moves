@@ -265,6 +265,67 @@
 		W110000130B0000100000001 /* WebhookSync.swift in Sources */ = {isa = PBXBuildFile; fileRef = W110000130B0000100000000 /* WebhookSync.swift */; };
 		W110000130B0000100000003 /* MovesZipArchive.swift in Sources */ = {isa = PBXBuildFile; fileRef = W110000130B0000100000002 /* MovesZipArchive.swift */; };
 		W110000130B0000100000005 /* WebhookSyncTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = W110000130B0000100000004 /* WebhookSyncTests.swift */; };
+		FC00000130C0000100000007 /* YearReviewContract.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC00000130C0000100000006 /* YearReviewContract.swift */; };
+		FC00000130C0000100000009 /* YearReviewCopy.json in Resources */ = {isa = PBXBuildFile; fileRef = FC00000130C0000100000008 /* YearReviewCopy.json */; };
+		FC00000130C000010000000B /* YearReviewCopy.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC00000130C000010000000A /* YearReviewCopy.swift */; };
+		FC00000130C000010000000D /* YearReviewFlowCopy.json in Resources */ = {isa = PBXBuildFile; fileRef = FC00000130C000010000000C /* YearReviewFlowCopy.json */; };
+		FC00000130C000010000000F /* AirportIndex.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC00000130C000010000000E /* AirportIndex.swift */; };
+		FC00000130C0000100000011 /* Airports.tsv in Resources */ = {isa = PBXBuildFile; fileRef = FC00000130C0000100000010 /* Airports.tsv */; };
+		FC00000130C0000100000013 /* YearReviewAnalysis.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC00000130C0000100000012 /* YearReviewAnalysis.swift */; };
+		FC00000130C0000100000015 /* YearReviewEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC00000130C0000100000014 /* YearReviewEngine.swift */; };
+		FC00000130C0000100000017 /* YearReviewFlights.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC00000130C0000100000016 /* YearReviewFlights.swift */; };
+		FC00000130C0000100000019 /* YearReviewQuestions.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC00000130C0000100000018 /* YearReviewQuestions.swift */; };
+		FC00000130C000010000001B /* YearReviewRegions.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC00000130C000010000001A /* YearReviewRegions.swift */; };
+		FC00000130C000010000001D /* YearReviewSource.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC00000130C000010000001C /* YearReviewSource.swift */; };
+		FC00000130C000010000001F /* YearReviewStatsBuilder.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC00000130C000010000001E /* YearReviewStatsBuilder.swift */; };
+		FC00000130C0000100000021 /* YearReviewStores.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC00000130C0000100000020 /* YearReviewStores.swift */; };
+		FC00000130C0000100000023 /* YearReviewAnswers+Flow.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC00000130C0000100000022 /* YearReviewAnswers+Flow.swift */; };
+		FC00000130C0000100000025 /* YearReviewFactsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC00000130C0000100000024 /* YearReviewFactsView.swift */; };
+		FC00000130C0000100000027 /* YearReviewFlowCopyKeys.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC00000130C0000100000026 /* YearReviewFlowCopyKeys.swift */; };
+		FC00000130C0000100000029 /* YearReviewFlowFormat.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC00000130C0000100000028 /* YearReviewFlowFormat.swift */; };
+		FC00000130C000010000002B /* YearReviewFlowView.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC00000130C000010000002A /* YearReviewFlowView.swift */; };
+		FC00000130C000010000002D /* YearReviewIntroView.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC00000130C000010000002C /* YearReviewIntroView.swift */; };
+		FC00000130C000010000002F /* YearReviewQuestionViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC00000130C000010000002E /* YearReviewQuestionViews.swift */; };
+		FC00000130C0000100000031 /* YearReviewSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC00000130C0000100000030 /* YearReviewSession.swift */; };
+		FC00000130C0000100000033 /* BarlowCondensed-ExtraBold.ttf in Resources */ = {isa = PBXBuildFile; fileRef = FC00000130C0000100000032 /* BarlowCondensed-ExtraBold.ttf */; };
+		FC00000130C0000100000036 /* BarlowCondensed-SemiBold.ttf in Resources */ = {isa = PBXBuildFile; fileRef = FC00000130C0000100000035 /* BarlowCondensed-SemiBold.ttf */; };
+		FC00000130C0000100000038 /* Caveat-Bold.ttf in Resources */ = {isa = PBXBuildFile; fileRef = FC00000130C0000100000037 /* Caveat-Bold.ttf */; };
+		FC00000130C000010000003C /* PermanentMarker-Regular.ttf in Resources */ = {isa = PBXBuildFile; fileRef = FC00000130C000010000003B /* PermanentMarker-Regular.ttf */; };
+		FC00000130C000010000003E /* SpaceGrotesk-Bold.ttf in Resources */ = {isa = PBXBuildFile; fileRef = FC00000130C000010000003D /* SpaceGrotesk-Bold.ttf */; };
+		FC00000130C0000100000040 /* SpaceGrotesk-Medium.ttf in Resources */ = {isa = PBXBuildFile; fileRef = FC00000130C000010000003F /* SpaceGrotesk-Medium.ttf */; };
+		FC00000130C0000100000046 /* YearReviewAssets.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC00000130C0000100000045 /* YearReviewAssets.swift */; };
+		FC00000130C0000100000048 /* YearReviewCopyKeys.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC00000130C0000100000047 /* YearReviewCopyKeys.swift */; };
+		FC00000130C000010000004A /* YearReviewFormat.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC00000130C0000100000049 /* YearReviewFormat.swift */; };
+		FC00000130C000010000004C /* YearReviewFrame.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC00000130C000010000004B /* YearReviewFrame.swift */; };
+		FC00000130C000010000004E /* YearReviewPreviews.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC00000130C000010000004D /* YearReviewPreviews.swift */; };
+		FC00000130C0000100000050 /* YearReviewRenderer.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC00000130C000010000004F /* YearReviewRenderer.swift */; };
+		FC00000130C0000100000052 /* YearReviewSample.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC00000130C0000100000051 /* YearReviewSample.swift */; };
+		FC00000130C0000100000054 /* YearReviewStoryModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC00000130C0000100000053 /* YearReviewStoryModels.swift */; };
+		FC00000130C0000100000056 /* YearReviewStoryView.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC00000130C0000100000055 /* YearReviewStoryView.swift */; };
+		FC00000130C0000100000058 /* YearReviewColor.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC00000130C0000100000057 /* YearReviewColor.swift */; };
+		FC00000130C000010000005A /* YearReviewFonts.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC00000130C0000100000059 /* YearReviewFonts.swift */; };
+		FC00000130C000010000005C /* YearReviewIconNames.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC00000130C000010000005B /* YearReviewIconNames.swift */; };
+		FC00000130C000010000005E /* YearReviewIcons.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC00000130C000010000005D /* YearReviewIcons.swift */; };
+		FC00000130C0000100000060 /* YearReviewLayout.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC00000130C000010000005F /* YearReviewLayout.swift */; };
+		FC00000130C0000100000062 /* YearReviewPalette.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC00000130C0000100000061 /* YearReviewPalette.swift */; };
+		FC00000130C0000100000064 /* YearReviewPaper.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC00000130C0000100000063 /* YearReviewPaper.swift */; };
+		FC00000130C0000100000066 /* YearReviewPaperShapes.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC00000130C0000100000065 /* YearReviewPaperShapes.swift */; };
+		FC00000130C0000100000068 /* YearReviewRandom.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC00000130C0000100000067 /* YearReviewRandom.swift */; };
+		FC00000130C000010000006A /* YearReviewSVGPath.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC00000130C0000100000069 /* YearReviewSVGPath.swift */; };
+		FC00000130C000010000006C /* YearReviewStamps.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC00000130C000010000006B /* YearReviewStamps.swift */; };
+		FC00000130C000010000006E /* YearReviewWorld.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC00000130C000010000006D /* YearReviewWorld.swift */; };
+		FC00000130C0000100000070 /* YearReviewNeonOverviewFrame.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC00000130C000010000006F /* YearReviewNeonOverviewFrame.swift */; };
+		FC00000130C0000100000072 /* YearReviewCitiesFrame.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC00000130C0000100000071 /* YearReviewCitiesFrame.swift */; };
+		FC00000130C0000100000074 /* YearReviewCountriesFrame.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC00000130C0000100000073 /* YearReviewCountriesFrame.swift */; };
+		FC00000130C0000100000076 /* YearReviewCoverFrame.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC00000130C0000100000075 /* YearReviewCoverFrame.swift */; };
+		FC00000130C0000100000078 /* YearReviewGettingAroundFrame.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC00000130C0000100000077 /* YearReviewGettingAroundFrame.swift */; };
+		FC00000130C000010000007A /* YearReviewRhythmFrame.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC00000130C0000100000079 /* YearReviewRhythmFrame.swift */; };
+		FC00000130C000010000007C /* YearReviewCopyTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC00000130C000010000007B /* YearReviewCopyTests.swift */; };
+		FC00000130C000010000007E /* YearReviewFlightsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC00000130C000010000007D /* YearReviewFlightsTests.swift */; };
+		FC00000130C0000100000080 /* YearReviewFlowTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC00000130C000010000007F /* YearReviewFlowTests.swift */; };
+		FC00000130C0000100000082 /* YearReviewQuestionsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC00000130C0000100000081 /* YearReviewQuestionsTests.swift */; };
+		FC00000130C0000100000084 /* YearReviewSourceLoaderTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC00000130C0000100000083 /* YearReviewSourceLoaderTests.swift */; };
+		FC00000130C0000100000086 /* YearReviewStatsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC00000130C0000100000085 /* YearReviewStatsTests.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -609,6 +670,71 @@
 		W110000130B0000100000000 /* WebhookSync.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WebhookSync.swift; sourceTree = "<group>"; };
 		W110000130B0000100000002 /* MovesZipArchive.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MovesZipArchive.swift; sourceTree = "<group>"; };
 		W110000130B0000100000004 /* WebhookSyncTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WebhookSyncTests.swift; sourceTree = "<group>"; };
+		FC00000130C0000100000006 /* YearReviewContract.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "YearReviewContract.swift"; sourceTree = "<group>"; };
+		FC00000130C0000100000008 /* YearReviewCopy.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = "YearReviewCopy.json"; sourceTree = "<group>"; };
+		FC00000130C000010000000A /* YearReviewCopy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "YearReviewCopy.swift"; sourceTree = "<group>"; };
+		FC00000130C000010000000C /* YearReviewFlowCopy.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = "YearReviewFlowCopy.json"; sourceTree = "<group>"; };
+		FC00000130C000010000000E /* AirportIndex.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "AirportIndex.swift"; sourceTree = "<group>"; };
+		FC00000130C0000100000010 /* Airports.tsv */ = {isa = PBXFileReference; lastKnownFileType = text; path = "Airports.tsv"; sourceTree = "<group>"; };
+		FC00000130C0000100000012 /* YearReviewAnalysis.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "YearReviewAnalysis.swift"; sourceTree = "<group>"; };
+		FC00000130C0000100000014 /* YearReviewEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "YearReviewEngine.swift"; sourceTree = "<group>"; };
+		FC00000130C0000100000016 /* YearReviewFlights.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "YearReviewFlights.swift"; sourceTree = "<group>"; };
+		FC00000130C0000100000018 /* YearReviewQuestions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "YearReviewQuestions.swift"; sourceTree = "<group>"; };
+		FC00000130C000010000001A /* YearReviewRegions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "YearReviewRegions.swift"; sourceTree = "<group>"; };
+		FC00000130C000010000001C /* YearReviewSource.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "YearReviewSource.swift"; sourceTree = "<group>"; };
+		FC00000130C000010000001E /* YearReviewStatsBuilder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "YearReviewStatsBuilder.swift"; sourceTree = "<group>"; };
+		FC00000130C0000100000020 /* YearReviewStores.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "YearReviewStores.swift"; sourceTree = "<group>"; };
+		FC00000130C0000100000022 /* YearReviewAnswers+Flow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "YearReviewAnswers+Flow.swift"; sourceTree = "<group>"; };
+		FC00000130C0000100000024 /* YearReviewFactsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "YearReviewFactsView.swift"; sourceTree = "<group>"; };
+		FC00000130C0000100000026 /* YearReviewFlowCopyKeys.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "YearReviewFlowCopyKeys.swift"; sourceTree = "<group>"; };
+		FC00000130C0000100000028 /* YearReviewFlowFormat.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "YearReviewFlowFormat.swift"; sourceTree = "<group>"; };
+		FC00000130C000010000002A /* YearReviewFlowView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "YearReviewFlowView.swift"; sourceTree = "<group>"; };
+		FC00000130C000010000002C /* YearReviewIntroView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "YearReviewIntroView.swift"; sourceTree = "<group>"; };
+		FC00000130C000010000002E /* YearReviewQuestionViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "YearReviewQuestionViews.swift"; sourceTree = "<group>"; };
+		FC00000130C0000100000030 /* YearReviewSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "YearReviewSession.swift"; sourceTree = "<group>"; };
+		FC00000130C0000100000032 /* BarlowCondensed-ExtraBold.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "BarlowCondensed-ExtraBold.ttf"; sourceTree = "<group>"; };
+		FC00000130C0000100000034 /* BarlowCondensed-OFL.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = "BarlowCondensed-OFL.txt"; sourceTree = "<group>"; };
+		FC00000130C0000100000035 /* BarlowCondensed-SemiBold.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "BarlowCondensed-SemiBold.ttf"; sourceTree = "<group>"; };
+		FC00000130C0000100000037 /* Caveat-Bold.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "Caveat-Bold.ttf"; sourceTree = "<group>"; };
+		FC00000130C0000100000039 /* Caveat-OFL.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = "Caveat-OFL.txt"; sourceTree = "<group>"; };
+		FC00000130C000010000003A /* PermanentMarker-LICENSE.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = "PermanentMarker-LICENSE.txt"; sourceTree = "<group>"; };
+		FC00000130C000010000003B /* PermanentMarker-Regular.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "PermanentMarker-Regular.ttf"; sourceTree = "<group>"; };
+		FC00000130C000010000003D /* SpaceGrotesk-Bold.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "SpaceGrotesk-Bold.ttf"; sourceTree = "<group>"; };
+		FC00000130C000010000003F /* SpaceGrotesk-Medium.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "SpaceGrotesk-Medium.ttf"; sourceTree = "<group>"; };
+		FC00000130C0000100000041 /* SpaceGrotesk-OFL.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = "SpaceGrotesk-OFL.txt"; sourceTree = "<group>"; };
+		FC00000130C0000100000045 /* YearReviewAssets.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "YearReviewAssets.swift"; sourceTree = "<group>"; };
+		FC00000130C0000100000047 /* YearReviewCopyKeys.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "YearReviewCopyKeys.swift"; sourceTree = "<group>"; };
+		FC00000130C0000100000049 /* YearReviewFormat.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "YearReviewFormat.swift"; sourceTree = "<group>"; };
+		FC00000130C000010000004B /* YearReviewFrame.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "YearReviewFrame.swift"; sourceTree = "<group>"; };
+		FC00000130C000010000004D /* YearReviewPreviews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "YearReviewPreviews.swift"; sourceTree = "<group>"; };
+		FC00000130C000010000004F /* YearReviewRenderer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "YearReviewRenderer.swift"; sourceTree = "<group>"; };
+		FC00000130C0000100000051 /* YearReviewSample.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "YearReviewSample.swift"; sourceTree = "<group>"; };
+		FC00000130C0000100000053 /* YearReviewStoryModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "YearReviewStoryModels.swift"; sourceTree = "<group>"; };
+		FC00000130C0000100000055 /* YearReviewStoryView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "YearReviewStoryView.swift"; sourceTree = "<group>"; };
+		FC00000130C0000100000057 /* YearReviewColor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "YearReviewColor.swift"; sourceTree = "<group>"; };
+		FC00000130C0000100000059 /* YearReviewFonts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "YearReviewFonts.swift"; sourceTree = "<group>"; };
+		FC00000130C000010000005B /* YearReviewIconNames.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "YearReviewIconNames.swift"; sourceTree = "<group>"; };
+		FC00000130C000010000005D /* YearReviewIcons.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "YearReviewIcons.swift"; sourceTree = "<group>"; };
+		FC00000130C000010000005F /* YearReviewLayout.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "YearReviewLayout.swift"; sourceTree = "<group>"; };
+		FC00000130C0000100000061 /* YearReviewPalette.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "YearReviewPalette.swift"; sourceTree = "<group>"; };
+		FC00000130C0000100000063 /* YearReviewPaper.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "YearReviewPaper.swift"; sourceTree = "<group>"; };
+		FC00000130C0000100000065 /* YearReviewPaperShapes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "YearReviewPaperShapes.swift"; sourceTree = "<group>"; };
+		FC00000130C0000100000067 /* YearReviewRandom.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "YearReviewRandom.swift"; sourceTree = "<group>"; };
+		FC00000130C0000100000069 /* YearReviewSVGPath.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "YearReviewSVGPath.swift"; sourceTree = "<group>"; };
+		FC00000130C000010000006B /* YearReviewStamps.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "YearReviewStamps.swift"; sourceTree = "<group>"; };
+		FC00000130C000010000006D /* YearReviewWorld.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "YearReviewWorld.swift"; sourceTree = "<group>"; };
+		FC00000130C000010000006F /* YearReviewNeonOverviewFrame.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "YearReviewNeonOverviewFrame.swift"; sourceTree = "<group>"; };
+		FC00000130C0000100000071 /* YearReviewCitiesFrame.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "YearReviewCitiesFrame.swift"; sourceTree = "<group>"; };
+		FC00000130C0000100000073 /* YearReviewCountriesFrame.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "YearReviewCountriesFrame.swift"; sourceTree = "<group>"; };
+		FC00000130C0000100000075 /* YearReviewCoverFrame.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "YearReviewCoverFrame.swift"; sourceTree = "<group>"; };
+		FC00000130C0000100000077 /* YearReviewGettingAroundFrame.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "YearReviewGettingAroundFrame.swift"; sourceTree = "<group>"; };
+		FC00000130C0000100000079 /* YearReviewRhythmFrame.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "YearReviewRhythmFrame.swift"; sourceTree = "<group>"; };
+		FC00000130C000010000007B /* YearReviewCopyTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = YearReviewCopyTests.swift; sourceTree = "<group>"; };
+		FC00000130C000010000007D /* YearReviewFlightsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = YearReviewFlightsTests.swift; sourceTree = "<group>"; };
+		FC00000130C000010000007F /* YearReviewFlowTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = YearReviewFlowTests.swift; sourceTree = "<group>"; };
+		FC00000130C0000100000081 /* YearReviewQuestionsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = YearReviewQuestionsTests.swift; sourceTree = "<group>"; };
+		FC00000130C0000100000083 /* YearReviewSourceLoaderTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = YearReviewSourceLoaderTests.swift; sourceTree = "<group>"; };
+		FC00000130C0000100000085 /* YearReviewStatsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = YearReviewStatsTests.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -732,6 +858,7 @@
 				F21100013051000100000000 /* TimelineTabView.swift */,
 				F70000013070000100000020 /* PlacesTab */,
 				F8000001308000010000001F /* InsightsTab */,
+				FC00000130C0000100000001 /* YearInReview */,
 				F90000013090000100000020 /* Trips */,
 				FA00000130A0000100000020 /* Photos */,
 				F80000013080000100000006 /* MovesSearchView.swift */,
@@ -920,6 +1047,12 @@
 				F8000001308000020000000C /* InsightsGeographyTests.swift */,
 				F8000001308000010000000C /* SearchQueryParserTests.swift */,
 				F90000013090000100000008 /* NamedTripTests.swift */,
+				FC00000130C000010000007B /* YearReviewCopyTests.swift */,
+				FC00000130C000010000007D /* YearReviewFlightsTests.swift */,
+				FC00000130C000010000007F /* YearReviewFlowTests.swift */,
+				FC00000130C0000100000081 /* YearReviewQuestionsTests.swift */,
+				FC00000130C0000100000083 /* YearReviewSourceLoaderTests.swift */,
+				FC00000130C0000100000085 /* YearReviewStatsTests.swift */,
 				FA00000130A000010000000A /* PhotoHistoryImporterTests.swift */,
 				FB00000130B000010000000A /* GoogleTimelineImporterTests.swift */,
 				C120000130C0000100000002 /* PrivacyZoneTests.swift */,
@@ -1072,6 +1205,128 @@
 				FB00000130B0000100000040 /* ImportedHistoryRepair.swift */,
 			);
 			path = Import;
+			sourceTree = "<group>";
+		};
+		FC00000130C0000100000001 /* YearInReview */ = {
+			isa = PBXGroup;
+			children = (
+				FC00000130C0000100000002 /* Data */,
+				FC00000130C0000100000003 /* Flow */,
+				FC00000130C0000100000004 /* Fonts */,
+				FC00000130C0000100000005 /* Story */,
+				FC00000130C0000100000006 /* YearReviewContract.swift */,
+				FC00000130C0000100000008 /* YearReviewCopy.json */,
+				FC00000130C000010000000A /* YearReviewCopy.swift */,
+				FC00000130C000010000000C /* YearReviewFlowCopy.json */,
+			);
+			path = YearInReview;
+			sourceTree = "<group>";
+		};
+		FC00000130C0000100000002 /* Data */ = {
+			isa = PBXGroup;
+			children = (
+				FC00000130C000010000000E /* AirportIndex.swift */,
+				FC00000130C0000100000010 /* Airports.tsv */,
+				FC00000130C0000100000012 /* YearReviewAnalysis.swift */,
+				FC00000130C0000100000014 /* YearReviewEngine.swift */,
+				FC00000130C0000100000016 /* YearReviewFlights.swift */,
+				FC00000130C0000100000018 /* YearReviewQuestions.swift */,
+				FC00000130C000010000001A /* YearReviewRegions.swift */,
+				FC00000130C000010000001C /* YearReviewSource.swift */,
+				FC00000130C000010000001E /* YearReviewStatsBuilder.swift */,
+				FC00000130C0000100000020 /* YearReviewStores.swift */,
+			);
+			path = Data;
+			sourceTree = "<group>";
+		};
+		FC00000130C0000100000003 /* Flow */ = {
+			isa = PBXGroup;
+			children = (
+				FC00000130C0000100000022 /* YearReviewAnswers+Flow.swift */,
+				FC00000130C0000100000024 /* YearReviewFactsView.swift */,
+				FC00000130C0000100000026 /* YearReviewFlowCopyKeys.swift */,
+				FC00000130C0000100000028 /* YearReviewFlowFormat.swift */,
+				FC00000130C000010000002A /* YearReviewFlowView.swift */,
+				FC00000130C000010000002C /* YearReviewIntroView.swift */,
+				FC00000130C000010000002E /* YearReviewQuestionViews.swift */,
+				FC00000130C0000100000030 /* YearReviewSession.swift */,
+			);
+			path = Flow;
+			sourceTree = "<group>";
+		};
+		FC00000130C0000100000004 /* Fonts */ = {
+			isa = PBXGroup;
+			children = (
+				FC00000130C0000100000032 /* BarlowCondensed-ExtraBold.ttf */,
+				FC00000130C0000100000034 /* BarlowCondensed-OFL.txt */,
+				FC00000130C0000100000035 /* BarlowCondensed-SemiBold.ttf */,
+				FC00000130C0000100000037 /* Caveat-Bold.ttf */,
+				FC00000130C0000100000039 /* Caveat-OFL.txt */,
+				FC00000130C000010000003A /* PermanentMarker-LICENSE.txt */,
+				FC00000130C000010000003B /* PermanentMarker-Regular.ttf */,
+				FC00000130C000010000003D /* SpaceGrotesk-Bold.ttf */,
+				FC00000130C000010000003F /* SpaceGrotesk-Medium.ttf */,
+				FC00000130C0000100000041 /* SpaceGrotesk-OFL.txt */,
+			);
+			path = Fonts;
+			sourceTree = "<group>";
+		};
+		FC00000130C0000100000005 /* Story */ = {
+			isa = PBXGroup;
+			children = (
+				FC00000130C0000100000042 /* Kit */,
+				FC00000130C0000100000043 /* Neon */,
+				FC00000130C0000100000044 /* Scrapbook */,
+				FC00000130C0000100000045 /* YearReviewAssets.swift */,
+				FC00000130C0000100000047 /* YearReviewCopyKeys.swift */,
+				FC00000130C0000100000049 /* YearReviewFormat.swift */,
+				FC00000130C000010000004B /* YearReviewFrame.swift */,
+				FC00000130C000010000004D /* YearReviewPreviews.swift */,
+				FC00000130C000010000004F /* YearReviewRenderer.swift */,
+				FC00000130C0000100000051 /* YearReviewSample.swift */,
+				FC00000130C0000100000053 /* YearReviewStoryModels.swift */,
+				FC00000130C0000100000055 /* YearReviewStoryView.swift */,
+			);
+			path = Story;
+			sourceTree = "<group>";
+		};
+		FC00000130C0000100000042 /* Kit */ = {
+			isa = PBXGroup;
+			children = (
+				FC00000130C0000100000057 /* YearReviewColor.swift */,
+				FC00000130C0000100000059 /* YearReviewFonts.swift */,
+				FC00000130C000010000005B /* YearReviewIconNames.swift */,
+				FC00000130C000010000005D /* YearReviewIcons.swift */,
+				FC00000130C000010000005F /* YearReviewLayout.swift */,
+				FC00000130C0000100000061 /* YearReviewPalette.swift */,
+				FC00000130C0000100000063 /* YearReviewPaper.swift */,
+				FC00000130C0000100000065 /* YearReviewPaperShapes.swift */,
+				FC00000130C0000100000067 /* YearReviewRandom.swift */,
+				FC00000130C0000100000069 /* YearReviewSVGPath.swift */,
+				FC00000130C000010000006B /* YearReviewStamps.swift */,
+				FC00000130C000010000006D /* YearReviewWorld.swift */,
+			);
+			path = Kit;
+			sourceTree = "<group>";
+		};
+		FC00000130C0000100000043 /* Neon */ = {
+			isa = PBXGroup;
+			children = (
+				FC00000130C000010000006F /* YearReviewNeonOverviewFrame.swift */,
+			);
+			path = Neon;
+			sourceTree = "<group>";
+		};
+		FC00000130C0000100000044 /* Scrapbook */ = {
+			isa = PBXGroup;
+			children = (
+				FC00000130C0000100000071 /* YearReviewCitiesFrame.swift */,
+				FC00000130C0000100000073 /* YearReviewCountriesFrame.swift */,
+				FC00000130C0000100000075 /* YearReviewCoverFrame.swift */,
+				FC00000130C0000100000077 /* YearReviewGettingAroundFrame.swift */,
+				FC00000130C0000100000079 /* YearReviewRhythmFrame.swift */,
+			);
+			path = Scrapbook;
 			sourceTree = "<group>";
 		};
 /* End PBXGroup section */
@@ -1343,6 +1598,15 @@
 				48F925EA305ACE510011EEA3 /* ironMaiden2.icon in Resources */,
 				F510919F1BDA03EE24E59E20 /* ExplorationCountryBoundaries.json in Resources */,
 				F8000001308000020000000B /* WorldCities.tsv in Resources */,
+				FC00000130C0000100000009 /* YearReviewCopy.json in Resources */,
+				FC00000130C000010000000D /* YearReviewFlowCopy.json in Resources */,
+				FC00000130C0000100000011 /* Airports.tsv in Resources */,
+				FC00000130C0000100000033 /* BarlowCondensed-ExtraBold.ttf in Resources */,
+				FC00000130C0000100000036 /* BarlowCondensed-SemiBold.ttf in Resources */,
+				FC00000130C0000100000038 /* Caveat-Bold.ttf in Resources */,
+				FC00000130C000010000003C /* PermanentMarker-Regular.ttf in Resources */,
+				FC00000130C000010000003E /* SpaceGrotesk-Bold.ttf in Resources */,
+				FC00000130C0000100000040 /* SpaceGrotesk-Medium.ttf in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -1481,6 +1745,52 @@
 				F90000013090000100000003 /* TripDetailView.swift in Sources */,
 				F90000013090000100000005 /* SaveTripSheet.swift in Sources */,
 				F90000013090000100000007 /* TripRangeStats.swift in Sources */,
+				FC00000130C0000100000007 /* YearReviewContract.swift in Sources */,
+				FC00000130C000010000000B /* YearReviewCopy.swift in Sources */,
+				FC00000130C000010000000F /* AirportIndex.swift in Sources */,
+				FC00000130C0000100000013 /* YearReviewAnalysis.swift in Sources */,
+				FC00000130C0000100000015 /* YearReviewEngine.swift in Sources */,
+				FC00000130C0000100000017 /* YearReviewFlights.swift in Sources */,
+				FC00000130C0000100000019 /* YearReviewQuestions.swift in Sources */,
+				FC00000130C000010000001B /* YearReviewRegions.swift in Sources */,
+				FC00000130C000010000001D /* YearReviewSource.swift in Sources */,
+				FC00000130C000010000001F /* YearReviewStatsBuilder.swift in Sources */,
+				FC00000130C0000100000021 /* YearReviewStores.swift in Sources */,
+				FC00000130C0000100000023 /* YearReviewAnswers+Flow.swift in Sources */,
+				FC00000130C0000100000025 /* YearReviewFactsView.swift in Sources */,
+				FC00000130C0000100000027 /* YearReviewFlowCopyKeys.swift in Sources */,
+				FC00000130C0000100000029 /* YearReviewFlowFormat.swift in Sources */,
+				FC00000130C000010000002B /* YearReviewFlowView.swift in Sources */,
+				FC00000130C000010000002D /* YearReviewIntroView.swift in Sources */,
+				FC00000130C000010000002F /* YearReviewQuestionViews.swift in Sources */,
+				FC00000130C0000100000031 /* YearReviewSession.swift in Sources */,
+				FC00000130C0000100000046 /* YearReviewAssets.swift in Sources */,
+				FC00000130C0000100000048 /* YearReviewCopyKeys.swift in Sources */,
+				FC00000130C000010000004A /* YearReviewFormat.swift in Sources */,
+				FC00000130C000010000004C /* YearReviewFrame.swift in Sources */,
+				FC00000130C000010000004E /* YearReviewPreviews.swift in Sources */,
+				FC00000130C0000100000050 /* YearReviewRenderer.swift in Sources */,
+				FC00000130C0000100000052 /* YearReviewSample.swift in Sources */,
+				FC00000130C0000100000054 /* YearReviewStoryModels.swift in Sources */,
+				FC00000130C0000100000056 /* YearReviewStoryView.swift in Sources */,
+				FC00000130C0000100000058 /* YearReviewColor.swift in Sources */,
+				FC00000130C000010000005A /* YearReviewFonts.swift in Sources */,
+				FC00000130C000010000005C /* YearReviewIconNames.swift in Sources */,
+				FC00000130C000010000005E /* YearReviewIcons.swift in Sources */,
+				FC00000130C0000100000060 /* YearReviewLayout.swift in Sources */,
+				FC00000130C0000100000062 /* YearReviewPalette.swift in Sources */,
+				FC00000130C0000100000064 /* YearReviewPaper.swift in Sources */,
+				FC00000130C0000100000066 /* YearReviewPaperShapes.swift in Sources */,
+				FC00000130C0000100000068 /* YearReviewRandom.swift in Sources */,
+				FC00000130C000010000006A /* YearReviewSVGPath.swift in Sources */,
+				FC00000130C000010000006C /* YearReviewStamps.swift in Sources */,
+				FC00000130C000010000006E /* YearReviewWorld.swift in Sources */,
+				FC00000130C0000100000070 /* YearReviewNeonOverviewFrame.swift in Sources */,
+				FC00000130C0000100000072 /* YearReviewCitiesFrame.swift in Sources */,
+				FC00000130C0000100000074 /* YearReviewCountriesFrame.swift in Sources */,
+				FC00000130C0000100000076 /* YearReviewCoverFrame.swift in Sources */,
+				FC00000130C0000100000078 /* YearReviewGettingAroundFrame.swift in Sources */,
+				FC00000130C000010000007A /* YearReviewRhythmFrame.swift in Sources */,
 				FA00000130A0000100000001 /* PhotoAsset.swift in Sources */,
 				FA00000130A0000300000003 /* PhotoFixes.swift in Sources */,
 				FA00000130A0000300000005 /* OwnDeviceLedger.swift in Sources */,
@@ -1584,6 +1894,12 @@
 				F8000001308000020000000D /* InsightsGeographyTests.swift in Sources */,
 				F8000001308000010000000D /* SearchQueryParserTests.swift in Sources */,
 				F90000013090000100000009 /* NamedTripTests.swift in Sources */,
+				FC00000130C000010000007C /* YearReviewCopyTests.swift in Sources */,
+				FC00000130C000010000007E /* YearReviewFlightsTests.swift in Sources */,
+				FC00000130C0000100000080 /* YearReviewFlowTests.swift in Sources */,
+				FC00000130C0000100000082 /* YearReviewQuestionsTests.swift in Sources */,
+				FC00000130C0000100000084 /* YearReviewSourceLoaderTests.swift in Sources */,
+				FC00000130C0000100000086 /* YearReviewStatsTests.swift in Sources */,
 				FA00000130A000010000000B /* PhotoHistoryImporterTests.swift in Sources */,
 				FB00000130B000010000000B /* GoogleTimelineImporterTests.swift in Sources */,
 				C120000130C0000100000003 /* PrivacyZoneTests.swift in Sources */,
@@ -1690,7 +2006,7 @@
 				CLANG_ENABLE_OBJC_WEAK = NO;
 				CODE_SIGN_ENTITLEMENTS = QuickLookThumbnails/QuickLookThumbnails.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 107;
+				CURRENT_PROJECT_VERSION = 108;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = QuickLookThumbnails/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
@@ -1713,7 +2029,7 @@
 				CLANG_ENABLE_OBJC_WEAK = NO;
 				CODE_SIGN_ENTITLEMENTS = QuickLookThumbnails/QuickLookThumbnails.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 107;
+				CURRENT_PROJECT_VERSION = 108;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = QuickLookThumbnails/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
@@ -1862,7 +2178,7 @@
 				ASSETCATALOG_COMPILER_INCLUDE_ALL_APPICON_ASSETS = YES;
 				CODE_SIGN_ENTITLEMENTS = Moves/Moves.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 107;
+				CURRENT_PROJECT_VERSION = 108;
 				DEVELOPMENT_ASSET_PATHS = "\"Moves/Preview Content\"";
 				ENABLE_PREVIEWS = YES;
 				ENABLE_USER_SCRIPT_SANDBOXING = NO;
@@ -1911,7 +2227,7 @@
 				ASSETCATALOG_COMPILER_INCLUDE_ALL_APPICON_ASSETS = YES;
 				CODE_SIGN_ENTITLEMENTS = Moves/Moves.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 107;
+				CURRENT_PROJECT_VERSION = 108;
 				DEVELOPMENT_ASSET_PATHS = "\"Moves/Preview Content\"";
 				ENABLE_PREVIEWS = YES;
 				ENABLE_USER_SCRIPT_SANDBOXING = NO;
@@ -1959,7 +2275,7 @@
 				CLANG_ENABLE_OBJC_WEAK = NO;
 				CODE_SIGN_ENTITLEMENTS = QuickLookPreview/QuickLookPreview.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 107;
+				CURRENT_PROJECT_VERSION = 108;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = QuickLookPreview/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
@@ -2031,7 +2347,7 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_ENTITLEMENTS = "Moves Watch App/MovesWatch.entitlements";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 107;
+				CURRENT_PROJECT_VERSION = 108;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = "Moves Watch App/Info.plist";
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -2057,7 +2373,7 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_ENTITLEMENTS = "Moves Watch App/MovesWatch.entitlements";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 107;
+				CURRENT_PROJECT_VERSION = 108;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = "Moves Watch App/Info.plist";
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -2083,7 +2399,7 @@
 				APPLICATION_EXTENSION_API_ONLY = YES;
 				CODE_SIGN_ENTITLEMENTS = "Moves Widgets/MovesWidgets.entitlements";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 107;
+				CURRENT_PROJECT_VERSION = 108;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = "Moves Widgets/MovesWidgets-Info.plist";
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -2109,7 +2425,7 @@
 				APPLICATION_EXTENSION_API_ONLY = YES;
 				CODE_SIGN_ENTITLEMENTS = "Moves Widgets/MovesWidgets.entitlements";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 107;
+				CURRENT_PROJECT_VERSION = 108;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = "Moves Widgets/MovesWidgets-Info.plist";
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -2135,7 +2451,7 @@
 				APPLICATION_EXTENSION_API_ONLY = YES;
 				CODE_SIGN_ENTITLEMENTS = "Moves Widgets/MovesWidgets.entitlements";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 107;
+				CURRENT_PROJECT_VERSION = 108;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = "Moves Widgets/MovesWidgets-Info.plist";
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -2162,7 +2478,7 @@
 				APPLICATION_EXTENSION_API_ONLY = YES;
 				CODE_SIGN_ENTITLEMENTS = "Moves Widgets/MovesWidgets.entitlements";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 107;
+				CURRENT_PROJECT_VERSION = 108;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = "Moves Widgets/MovesWidgets-Info.plist";
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -2190,7 +2506,7 @@
 				CLANG_ENABLE_OBJC_WEAK = NO;
 				CODE_SIGN_ENTITLEMENTS = QuickLookPreview/QuickLookPreview.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 107;
+				CURRENT_PROJECT_VERSION = 108;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = QuickLookPreview/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 26.0;

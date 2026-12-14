@@ -15,7 +15,7 @@ struct InsightsTabView: View {
     /// history in the background.
     @State private var needsReloadOnReturn = false
     @State private var path = NavigationPath()
-    @State private var isShowingYearReview = false
+    @State private var yearReviewPresentation: YearReviewPresentation?
     @State private var connectionsSnapshot: MovesStatisticsSnapshot?
     @State private var isScrolled = false
     @State private var pendingRemoval: PendingRemoval?
@@ -116,6 +116,7 @@ struct InsightsTabView: View {
             reload()
             applyRequestedTrip()
             openTripsListIfRequested()
+            openYearReviewIfRequested()
         }
         .onReceive(timelineChanges) { _ in
             if scenePhase == .background {
@@ -134,8 +135,11 @@ struct InsightsTabView: View {
         .onChange(of: rootController.shouldOpenTripsList) { _, _ in
             openTripsListIfRequested()
         }
-        .sheet(isPresented: $isShowingYearReview) {
-            yearReviewSheet
+        .onChange(of: rootController.requestedYearReview) { _, _ in
+            openYearReviewIfRequested()
+        }
+        .sheet(item: $yearReviewPresentation) { presentation in
+            YearReviewFlowView(year: presentation.year)
         }
         .task {
             await PlaceGeocodeBackfill.runForegroundTrickle(in: modelContext.container)
@@ -541,7 +545,7 @@ struct InsightsTabView: View {
 
     private var yearInReviewButton: some View {
         Button {
-            isShowingYearReview = true
+            yearReviewPresentation = YearReviewPresentation(year: yearReviewYear)
         } label: {
             HStack(spacing: 12) {
                 Image(systemName: "photo.on.rectangle.angled")
@@ -550,7 +554,7 @@ struct InsightsTabView: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(String(localized: "Year in review"))
                         .font(.system(.callout, design: .rounded, weight: .semibold))
-                    Text(String(localized: "Share a card for this year"))
+                    Text(YearReviewFlowKey.entrySubtitle.text())
                         .font(.system(.caption, design: .rounded, weight: .medium))
                         .foregroundStyle(.secondary)
                 }
@@ -572,10 +576,6 @@ struct InsightsTabView: View {
             RoundedRectangle(cornerRadius: 20, style: .continuous)
                 .stroke(MovesPalette.border, lineWidth: 1)
         }
-    }
-
-    private var yearReviewSheet: some View {
-        InsightsYearReviewSheet(initialDate: yearReviewDate)
     }
 
     /// A save on any context that touched trips, stops, or days, read after it committed.
@@ -601,11 +601,14 @@ struct InsightsTabView: View {
         isAllPeriod ? String(localized: "Yearly distance") : String(localized: "Monthly distance")
     }
 
-    private var yearReviewDate: Date {
-        if case .year(let year) = store.period {
-            return calendar.date(from: DateComponents(year: year, month: 6, day: 15)) ?? .now
-        }
-        return .now
+    /// The year chip that is selected, or this year while "All" is.
+    private var selectedYear: Int? {
+        if case .year(let year) = store.period { return year }
+        return nil
+    }
+
+    private var yearReviewYear: Int {
+        YearReviewDeepLink.resolvedYear(requested: 0, selected: selectedYear, calendar: calendar)
     }
 
     private func reload() {
@@ -644,6 +647,15 @@ struct InsightsTabView: View {
             return
         }
         path.append(InsightsRoute.trips)
+    }
+
+    /// Deep links `moves://year-review` and `moves://year-review/<year>`, and the screenshot
+    /// flag `MOVES_OPEN_YEAR_REVIEW`. Zero means the year Insights is showing.
+    private func openYearReviewIfRequested() {
+        guard let requested = rootController.requestedYearReview else { return }
+        rootController.requestedYearReview = nil
+        let year = YearReviewDeepLink.resolvedYear(requested: requested, selected: selectedYear, calendar: calendar)
+        yearReviewPresentation = YearReviewPresentation(year: year)
     }
 
     private func waitForSeededDays() async {
@@ -758,7 +770,8 @@ private struct InsightsDeltaLabel: View {
 }
 
 /// Owns the day query the share gallery takes, so the Insights tab itself holds no rows.
-private struct InsightsYearReviewSheet: View {
+/// Opened from the year in review's menu as "Classic cards".
+struct InsightsYearReviewSheet: View {
     let initialDate: Date
     @Query(sort: \DayTimeline.dayStart, order: .forward) private var dayTimelines: [DayTimeline]
 
