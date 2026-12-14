@@ -35,13 +35,22 @@ enum YearReviewCopy {
         fill(table[key] ?? key, values)
     }
 
-    /// Replaces `{name}` with its value; an unknown placeholder is left as written.
+    /// Replaces `{name}` with its value; an unknown placeholder is left as written. A value
+    /// that is empty (the unit, when the story shows both units in each number) closes up
+    /// the space it leaves.
     static func fill(_ template: String, _ values: [String: String]) -> String {
         guard !values.isEmpty, template.contains("{") else { return template }
         var result = template
+        var emptied = false
         for (name, value) in values {
-            result = result.replacingOccurrences(of: "{\(name)}", with: value)
+            let placeholder = "{\(name)}"
+            if value.isEmpty, result.contains(placeholder) { emptied = true }
+            result = result.replacingOccurrences(of: placeholder, with: value)
         }
-        return result
+        guard emptied else { return result }
+        while result.contains("  ") {
+            result = result.replacingOccurrences(of: "  ", with: " ")
+        }
+        return result.trimmingCharacters(in: .whitespaces)
     }
 }

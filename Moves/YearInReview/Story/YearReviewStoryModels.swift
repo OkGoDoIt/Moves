@@ -727,7 +727,7 @@ struct YearReviewTransportModel {
             stampText = (stats.air.isConfirmed ? YearReviewCopyKey.transportPassConfirmed : YearReviewCopyKey.transportPassEstimated).text()
             let total = stats.totalMeters
             airShareNote = total > 0
-                ? YearReviewCopyKey.transportNoteAirShare.text(
+                ? (units.showsBoth ? YearReviewCopyKey.transportNoteAirShareBoth : YearReviewCopyKey.transportNoteAirShare).text(
                     ["percent": YearReviewFormat.percent(stats.air.meters / total), "unitPlural": units.plural])
                 : nil
         } else {

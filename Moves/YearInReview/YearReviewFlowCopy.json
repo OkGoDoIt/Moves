@@ -27,6 +27,10 @@
   "flow.health.ask": "Use steps from Apple Health",
   "flow.health.footer": "Your story counts every walk and step your iPhone and Apple Watch saw.",
 
+  "flow.photos.title": "Polaroid photos",
+  "flow.photos.stock": "Stock photo",
+  "flow.photos.none": "No photos from {city} in your library.",
+
   "flow.flights.header": "Confirmed flights",
   "flow.flights.count.one": "1 flight from your confirmations",
   "flow.flights.count.other": "{count} flights from your confirmations",

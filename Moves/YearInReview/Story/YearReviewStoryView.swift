@@ -9,7 +9,14 @@ import UIKit
 /// Nothing leaves the phone until the person picks a destination in the share sheet.
 struct YearReviewStoryView: View {
     private let stats: YearReviewStats
-    private let units: YearReviewUnits
+    /// Set by previews; otherwise the person's choice below.
+    private let fixedUnits: YearReviewUnits?
+    /// City id → the photo the person chose for its polaroid.
+    private let photoChoices: [String: String]
+
+    @AppStorage(YearReviewUnitsChoice.defaultsKey) private var unitsChoice = YearReviewUnitsChoice.phone
+
+    private var units: YearReviewUnits { fixedUnits ?? unitsChoice.units }
 
     @State private var style: YearReviewStyle
     @State private var page = 0
@@ -28,15 +35,20 @@ struct YearReviewStoryView: View {
 
     private var isRendering: Bool { rendering != nil }
 
-    init(stats: YearReviewStats, initialStyle: YearReviewStyle = .scrapbook) {
-        self.init(stats: stats, initialStyle: initialStyle, units: .current)
+    init(stats: YearReviewStats, photoChoices: [String: String] = [:], initialStyle: YearReviewStyle = .scrapbook) {
+        YearReviewFonts.registerIfNeeded()
+        self.stats = stats
+        self.fixedUnits = nil
+        self.photoChoices = photoChoices
+        _style = State(initialValue: initialStyle)
     }
 
     /// For previews: the same story in a chosen unit.
     init(stats: YearReviewStats, initialStyle: YearReviewStyle, units: YearReviewUnits) {
         YearReviewFonts.registerIfNeeded()
         self.stats = stats
-        self.units = units
+        self.fixedUnits = units
+        self.photoChoices = [:]
         _style = State(initialValue: initialStyle)
     }
 
@@ -57,9 +69,9 @@ struct YearReviewStoryView: View {
                 renderingNote
             }
         }
-        .task {
+        .task(id: photoChoices) {
             world = await YearReviewWorld.load()
-            photos = await YearReviewAssets.loadPhotos(for: stats)
+            photos = await YearReviewAssets.loadPhotos(for: stats, chosen: photoChoices)
             #if DEBUG
             await dumpFramesIfAsked()
             #endif
@@ -103,11 +115,39 @@ struct YearReviewStoryView: View {
             .pickerStyle(.segmented)
             .frame(maxWidth: 260)
             Spacer(minLength: 8)
+            if fixedUnits == nil {
+                unitsMenu
+            }
             shareMenu
         }
         .padding(.horizontal, 16)
         .padding(.top, 6)
         .environment(\.colorScheme, .dark)
+    }
+
+    /// Miles, kilometers, or both, for this phone's stories from now on.
+    private var unitsMenu: some View {
+        Menu {
+            Picker(YearReviewCopyKey.storyUnitsLabel.text(), selection: $unitsChoice) {
+                ForEach(YearReviewUnitsChoice.allCases) { choice in
+                    Text(choice.title).tag(choice)
+                }
+            }
+        } label: {
+            Text(unitsLabel)
+                .font(.body.weight(.semibold))
+                .padding(.horizontal, 12)
+                .padding(.vertical, 8)
+                .background(Color.white.opacity(0.16), in: Capsule())
+                .foregroundStyle(Color.white)
+        }
+        .accessibilityLabel(YearReviewCopyKey.storyUnitsLabel.text())
+        .disabled(isRendering)
+    }
+
+    /// "mi", "km", or "mi + km" on the button.
+    private var unitsLabel: String {
+        units.parts.map(\.ownShort).joined(separator: " + ")
     }
 
     private var shareMenu: some View {

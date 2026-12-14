@@ -1,21 +1,83 @@
 import Foundation
 
-/// Miles or kilometers for the story. `YearReviewUnits.current` (in `YearReviewAssets.swift`)
-/// follows the rest of Moves; a preview or a test can ask for either.
+/// Miles, kilometers, or both for the story. `YearReviewUnits.current` (in
+/// `YearReviewAssets.swift`) is the person's choice, else the rest of Moves; a preview or a
+/// test can ask for any.
 struct YearReviewUnits: Equatable, Sendable {
     var metersPerUnit: Double
     var isMetric: Bool
+    /// Every distance in both units, side by side at the same size, this one first.
+    var showsBoth = false
 
     static let miles = YearReviewUnits(metersPerUnit: 1_609.344, isMetric: false)
     static let kilometers = YearReviewUnits(metersPerUnit: 1_000, isMetric: true)
 
-    /// "mi" or "km".
-    var short: String { (isMetric ? YearReviewCopyKey.unitKm : YearReviewCopyKey.unitMi).text() }
-    /// "miles" or "kilometers".
-    var plural: String { (isMetric ? YearReviewCopyKey.unitKilometers : YearReviewCopyKey.unitMiles).text() }
+    /// Both units, `first` leading.
+    static func both(first: YearReviewUnits) -> YearReviewUnits {
+        var units = first
+        units.showsBoth = true
+        return units
+    }
+
+    /// The single units behind this choice, in the order they are shown.
+    var parts: [YearReviewUnits] {
+        let mine = YearReviewUnits(metersPerUnit: metersPerUnit, isMetric: isMetric)
+        guard showsBoth else { return [mine] }
+        return [mine, isMetric ? .miles : .kilometers]
+    }
+
+    /// "mi" or "km". Empty for both: each number then carries its own unit (see
+    /// `YearReviewFormat.distance`), and the sentences close up around the gap.
+    var short: String {
+        guard !showsBoth else { return "" }
+        return (isMetric ? YearReviewCopyKey.unitKm : YearReviewCopyKey.unitMi).text()
+    }
+
+    /// "miles" or "kilometers"; "distance" for both.
+    var plural: String {
+        guard !showsBoth else { return YearReviewCopyKey.unitDistance.text() }
+        return (isMetric ? YearReviewCopyKey.unitKilometers : YearReviewCopyKey.unitMiles).text()
+    }
+
+    /// The unit's own short name, also when both are shown.
+    var ownShort: String { (isMetric ? YearReviewCopyKey.unitKm : YearReviewCopyKey.unitMi).text() }
 
     func value(_ meters: Double) -> Double {
         max(meters, 0) / metersPerUnit
+    }
+}
+
+/// What the person picked for the story's distances; the phone's units until they pick.
+enum YearReviewUnitsChoice: String, CaseIterable, Identifiable, Sendable {
+    case phone
+    case imperial
+    case metric
+    case both
+
+    static let defaultsKey = "YearReviewUnitsChoice"
+
+    var id: String { rawValue }
+
+    static var stored: YearReviewUnitsChoice {
+        UserDefaults.standard.string(forKey: defaultsKey).flatMap(YearReviewUnitsChoice.init(rawValue:)) ?? .phone
+    }
+
+    var units: YearReviewUnits {
+        switch self {
+        case .phone: return .phone
+        case .imperial: return .miles
+        case .metric: return .kilometers
+        case .both: return .both(first: .phone)
+        }
+    }
+
+    var title: String {
+        switch self {
+        case .phone: return YearReviewCopyKey.storyUnitsPhone.text(["unit": YearReviewUnits.phone.ownShort])
+        case .imperial: return YearReviewCopyKey.storyUnitsImperial.text()
+        case .metric: return YearReviewCopyKey.storyUnitsMetric.text()
+        case .both: return YearReviewCopyKey.storyUnitsBoth.text()
+        }
     }
 }
 
@@ -68,7 +130,35 @@ enum YearReviewFormat {
     }
 
     /// A distance as a bare number in the story's unit: whole above ten, one decimal below.
+    /// With both units it is both, each with its own unit ("848 mi / 1,365 km"), and the
+    /// unit beside it (`units.short`) is empty.
     static func distance(_ meters: Double, _ units: YearReviewUnits, locale: Locale = .autoupdatingCurrent) -> String {
+        guard units.showsBoth else { return number(meters, units, locale: locale) }
+        return distanceParts(meters, units, locale: locale)
+            .map { "\($0.number) \($0.unit)" }
+            .joined(separator: YearReviewCopyKey.formatUnitsJoiner.text())
+    }
+
+    /// A distance written in both units ("848 mi / 1,365 km") taken apart again, so a big
+    /// figure can set the two on two lines at the same size. Nil for anything else.
+    static func bothParts(_ text: String) -> [(number: String, unit: String)]? {
+        let pieces = text.components(separatedBy: YearReviewCopyKey.formatUnitsJoiner.text())
+        guard pieces.count == 2 else { return nil }
+        var parts: [(number: String, unit: String)] = []
+        for piece in pieces {
+            guard let space = piece.lastIndex(of: " ") else { return nil }
+            parts.append((String(piece[..<space]), String(piece[piece.index(after: space)...])))
+        }
+        return parts
+    }
+
+    /// One number and its unit per unit shown: one, or two for both.
+    static func distanceParts(_ meters: Double, _ units: YearReviewUnits,
+                              locale: Locale = .autoupdatingCurrent) -> [(number: String, unit: String)] {
+        units.parts.map { (number(meters, $0, locale: locale), $0.ownShort) }
+    }
+
+    private static func number(_ meters: Double, _ units: YearReviewUnits, locale: Locale) -> String {
         let value = units.value(meters.isFinite ? meters : 0)
         if value >= 9.95 || value == 0 {
             return count(Int(value.rounded()), locale: locale)
@@ -203,6 +293,10 @@ enum YearReviewFormat {
 
     /// Rounds a rough distance for "~8,000 mi each way": two significant figures.
     static func roundDistance(_ meters: Double, _ units: YearReviewUnits) -> String {
+        guard !units.showsBoth else {
+            return units.parts.map { "\(roundDistance(meters, $0)) \($0.ownShort)" }
+                .joined(separator: YearReviewCopyKey.formatUnitsJoiner.text())
+        }
         let value = units.value(meters)
         guard value >= 100 else { return count(Int(value.rounded())) }
         let magnitude = pow(10.0, (log10(value)).rounded(.down) - 1)

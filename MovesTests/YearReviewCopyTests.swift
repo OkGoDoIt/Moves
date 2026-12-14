@@ -102,6 +102,20 @@ final class YearReviewCopyTests: XCTestCase {
         XCTAssertFalse(YearReviewRhythmModel(stats: .sampleNoRhythm, units: .miles).hasRhythm)
     }
 
+    /// Both units: every distance carries both, each with its own unit, and the sentences
+    /// close up around the unit they no longer need.
+    func testBothUnitsShowEachDistanceTwice() {
+        let english = Locale(identifier: "en_US")
+        let both = YearReviewUnits.both(first: .miles)
+        XCTAssertEqual(YearReviewFormat.distance(1_609_344, both, locale: english), "1,000 mi / 1,609 km")
+        let parts = try? XCTUnwrap(YearReviewFormat.bothParts(YearReviewFormat.distance(1_609_344, both, locale: english)))
+        XCTAssertEqual(parts?.map(\.unit), ["mi", "km"])
+        XCTAssertEqual(both.short, "")
+        XCTAssertEqual(YearReviewCopyKey.footMonthsPeak.text(["month": "May", "distance": "3 mi / 5 km", "unit": both.short]),
+                       "May: 3 mi / 5 km")
+        XCTAssertNil(YearReviewFormat.bothParts("40,783"))
+    }
+
     func testNumbersReadAsTheFramesPrintThem() {
         let english = Locale(identifier: "en_US")
         XCTAssertEqual(YearReviewFormat.count(40_783, locale: english), "40,783")
@@ -190,6 +204,7 @@ final class YearReviewCopyTests: XCTestCase {
             ("nocities", .sampleNoCities, .miles),
             ("norhythm", .sampleNoRhythm, .miles),
             ("noflights", .sampleNoFlights, .miles),
+            ("both", .sample, .both(first: .miles)),
         ]
         for (name, stats, units) in years where only == nil || only!.contains(name) {
             let context = await YearReviewRenderer.context(for: stats, units: units)

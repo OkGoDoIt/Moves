@@ -16,6 +16,7 @@ struct YearReviewFlowView: View {
     @State private var session: YearReviewSession
     @State private var isShowingClassicCards = false
     @State private var isShowingFlights = false
+    @State private var isShowingPhotos = false
 
     init(year: Int) {
         self.year = year
@@ -45,6 +46,11 @@ struct YearReviewFlowView: View {
         .sheet(isPresented: $isShowingFlights) {
             YearReviewFlightsSheet(session: session)
         }
+        .sheet(isPresented: $isShowingPhotos) {
+            if let stats = session.stats {
+                YearReviewPhotoChoiceSheet(session: session, stats: stats)
+            }
+        }
     }
 
     @ViewBuilder
@@ -60,7 +66,7 @@ struct YearReviewFlowView: View {
         case .facts:
             YearReviewFactsView(session: session)
         case .ready(let stats):
-            YearReviewStoryView(stats: stats)
+            YearReviewStoryView(stats: stats, photoChoices: session.photoChoices)
         case .failed(let message):
             failedState(message)
         case .empty:
@@ -171,6 +177,13 @@ struct YearReviewFlowView: View {
                     session.reviewAnswers()
                 } label: {
                     Label(YearReviewFlowKey.storyReviewAnswers.text(), systemImage: "checklist")
+                }
+            }
+            if isShowingStory {
+                Button {
+                    isShowingPhotos = true
+                } label: {
+                    Label(YearReviewCopyKey.storyPhotos.text(), systemImage: "photo.on.rectangle")
                 }
             }
             if offersFlightsInMenu {

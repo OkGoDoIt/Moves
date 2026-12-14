@@ -221,6 +221,17 @@ final class YearReviewSession {
         refresh(questions: false, landing: .keep)
     }
 
+    /// The photo the person chose for a city's polaroid; nil goes back to the stock photo.
+    /// Changes no number, so nothing is worked out again.
+    func setPhoto(cityID: String, assetID: String?) {
+        var chosen = answers.cityPhotos ?? [:]
+        chosen[cityID] = assetID
+        answers.cityPhotos = chosen.isEmpty ? nil : chosen
+        YearReviewAnswerStore.save(answers)
+    }
+
+    var photoChoices: [String: String] { answers.cityPhotos ?? [:] }
+
     func restoreAllHiddenCities() {
         answers.hiddenCityIDs = []
         saveAnswers()

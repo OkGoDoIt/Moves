@@ -236,7 +236,7 @@ struct YearReviewTicket: View {
                 .at(620, 16)
             YearReviewLine.caps(model.passLabel, 22, color: YearReviewPalette.fadedInkColor, tracking: 2, width: 400)
                 .at(34, 100)
-            YearReviewLine.number(model.passNumber, 170, width: 640)
+            YearReviewNumberWithUnit(number: model.passNumber, unit: "", size: 170, unitSize: 80, width: 640)
                 .at(30, 130)
             HStack(alignment: .top, spacing: 44) {
                 ForEach(model.passStats) { stat in

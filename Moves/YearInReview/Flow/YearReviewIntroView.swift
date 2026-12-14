@@ -173,3 +173,135 @@ struct YearReviewFlightsSheet: View {
         }
     }
 }
+
+// MARK: - Polaroid photos
+
+/// The polaroids' photos, from the story's menu: each city shows its stock photo first, then
+/// the photos the person took there; a tap puts that one on the polaroid. Nothing is taken
+/// from the library unless it is tapped here.
+struct YearReviewPhotoChoiceSheet: View {
+    let session: YearReviewSession
+    let stats: YearReviewStats
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            List {
+                ForEach(YearReviewAssets.photoCities(stats)) { city in
+                    Section {
+                        YearReviewCityPhotoGrid(session: session, city: city, stats: stats)
+                            .listRowInsets(EdgeInsets(top: 10, leading: 12, bottom: 10, trailing: 12))
+                    } header: {
+                        Text(city.name)
+                    }
+                }
+            }
+            .listStyle(.insetGrouped)
+            .navigationTitle(YearReviewFlowKey.photosTitle.text())
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(YearReviewFlowKey.done.text()) { dismiss() }
+                }
+            }
+        }
+    }
+}
+
+/// One city's choices: the stock photo, then up to `YearReviewTuning.photosPerCity` of the
+/// person's own from there, three across.
+private struct YearReviewCityPhotoGrid: View {
+    let session: YearReviewSession
+    let city: YearReviewStats.City
+    let stats: YearReviewStats
+
+    @State private var stock: UIImage?
+    @State private var thumbnails: [String: UIImage] = [:]
+    /// Photos the library no longer has, or cannot show without access: left out.
+    @State private var missing: Set<String> = []
+    @State private var isLoading = true
+    @State private var chosen: String?
+
+    private var shownIDs: [String] { city.photoAssetIDs.filter { !missing.contains($0) } }
+
+    private let columns = [GridItem(.flexible(), spacing: 6), GridItem(.flexible(), spacing: 6), GridItem(.flexible(), spacing: 6)]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            LazyVGrid(columns: columns, spacing: 6) {
+                tile(image: stock, isChosen: chosen == nil, label: YearReviewFlowKey.photosStock.text()) {
+                    choose(nil)
+                }
+                ForEach(shownIDs, id: \.self) { id in
+                    tile(image: thumbnails[id], isChosen: chosen == id, label: nil) {
+                        choose(id)
+                    }
+                }
+            }
+            if !isLoading, shownIDs.isEmpty {
+                Text(YearReviewFlowKey.photosNone.text(["city": city.name]))
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .task {
+            chosen = session.photoChoices[city.id]
+            stock = await YearReviewCityPhotos.image(for: city, in: stats)
+            for id in city.photoAssetIDs where thumbnails[id] == nil {
+                if let image = await PhotoThumbnailLoader.image(for: id, targetSize: CGSize(width: 240, height: 240)) {
+                    thumbnails[id] = image
+                } else {
+                    missing.insert(id)
+                }
+            }
+            isLoading = false
+        }
+    }
+
+    private func choose(_ id: String?) {
+        chosen = id
+        session.setPhoto(cityID: city.id, assetID: id)
+    }
+
+    private func tile(image: UIImage?, isChosen: Bool, label: String?, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Color(.secondarySystemFill)
+                .aspectRatio(1, contentMode: .fit)
+                .overlay {
+                    if let image {
+                        Image(uiImage: image)
+                            .resizable()
+                            .scaledToFill()
+                    } else {
+                        ProgressView()
+                    }
+                }
+                .overlay(alignment: .bottomLeading) {
+                    if let label {
+                        Text(label)
+                            .font(.caption2.weight(.semibold))
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 3)
+                            .background(.ultraThinMaterial, in: Capsule())
+                            .padding(5)
+                    }
+                }
+                .overlay(alignment: .topTrailing) {
+                    if isChosen {
+                        Image(systemName: "checkmark.circle.fill")
+                            .font(.title3)
+                            .symbolRenderingMode(.palette)
+                            .foregroundStyle(.white, Color.accentColor)
+                            .padding(5)
+                    }
+                }
+                .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .overlay {
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .strokeBorder(Color.accentColor, lineWidth: isChosen ? 3 : 0)
+                }
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(isChosen ? .isSelected : [])
+    }
+}

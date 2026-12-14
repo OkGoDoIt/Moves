@@ -313,6 +313,9 @@ struct YearReviewAnswers: Codable, Equatable, Sendable {
     var hiddenCityIDs: Set<String> = []
     /// Questions the person has seen and answered or skipped.
     var answeredQuestionIDs: Set<String> = []
+    /// City id → the `PHAsset` the person chose for its polaroid. Optional so answers saved
+    /// before it existed still read.
+    var cityPhotos: [String: String]?
 
     init(year: Int) { self.year = year }
 

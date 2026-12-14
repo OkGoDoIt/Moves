@@ -36,10 +36,17 @@ December 2026 against the scrapbook mockups and a copy of Roger's own history.
 - The walking chapter prefers Apple Health's steps and walking distance (read a month at
   a time by `YearReviewHealthLoader`) and falls back to the timeline's walking and running.
   The intro offers Health access when Moves has never asked.
-- Frames draw names and numbers only: no raw routes, no heat map. Photos never come from
-  stays at Home or Work. Up to 36 photos per city are offered, spread over the time spent
-  there; `YearReviewPhotoPicker` scores them on the phone with Vision's aesthetics request
-  and drops screenshots and utility shots (receipts, documents).
+- Frames draw names and numbers only: no raw routes, no heat map.
+- **Never pick from the person's photo library on their behalf** (Roger, Dec 14). A
+  polaroid shows a well-known photo of the city: the lead picture of its English Wikipedia
+  article, else the article's first other photo (`YearReviewCityPhotos`, cached in Caches;
+  only the city's name goes out). The person can put one of their own photos on it from
+  the story menu → Choose photos, which lists up to 36 photos taken there (never at Home or
+  Work); the choice is kept in the answers (`cityPhotos`).
+- Distances follow the phone until the person picks Miles, Kilometers, or both from the
+  button beside Share (`YearReviewUnitsChoice`, UserDefaults). Both shows every distance
+  in the two units at the same size: big figures on two lines (`YearReviewFormat.bothParts`),
+  sentences as "848 mi / 1,365 km".
 - Confirmed flights come from a JSON file made outside the app (`{"flights":[{"date":
   "2026-03-14","flight":"XX 12","from":"SFO","to":"NRT","depart_local":…,"status":"flown"}]}`).
   A person's real ledger is private and must never be committed here.

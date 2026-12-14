@@ -9,6 +9,7 @@ enum YearReviewCopyKey: String, CaseIterable, Sendable {
     case unitKm = "unit.km"
     case unitMiles = "unit.miles"
     case unitKilometers = "unit.kilometers"
+    case unitDistance = "unit.distance"
 
     // format
     case formatDurationDaysHours = "format.duration.daysHours"
@@ -26,6 +27,7 @@ enum YearReviewCopyKey: String, CaseIterable, Sendable {
     case formatCityDays = "format.cityDays"
     case formatListSeparator = "format.listSeparator"
     case formatRoute = "format.route"
+    case formatUnitsJoiner = "format.unitsJoiner"
 
     // chapter
     case chapter = "chapter"
@@ -169,6 +171,7 @@ enum YearReviewCopyKey: String, CaseIterable, Sendable {
     case transportGroundPassStubTitle = "transport.groundPass.stubTitle"
     case transportGroundPassStubLabel = "transport.groundPass.stubLabel"
     case transportNoteAirShare = "transport.note.airShare"
+    case transportNoteAirShareBoth = "transport.note.airShareBoth"
     case transportGroundTitle = "transport.ground.title"
     case transportOtherLabel = "transport.other.label"
     case transportUnidentifiedLabel = "transport.unidentified.label"
@@ -261,6 +264,12 @@ enum YearReviewCopyKey: String, CaseIterable, Sendable {
     case storyShareAll = "story.share.all"
     case storyShareCurrent = "story.share.current"
     case storyShareVideo = "story.share.video"
+    case storyUnitsLabel = "story.units.label"
+    case storyUnitsPhone = "story.units.phone"
+    case storyUnitsImperial = "story.units.imperial"
+    case storyUnitsMetric = "story.units.metric"
+    case storyUnitsBoth = "story.units.both"
+    case storyPhotos = "story.photos"
     case storyRenderingVideo = "story.renderingVideo"
     case storyVideoName = "story.videoName"
     case storyStyleScrapbook = "story.style.scrapbook"

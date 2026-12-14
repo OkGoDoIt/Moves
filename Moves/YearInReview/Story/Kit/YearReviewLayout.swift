@@ -106,7 +106,17 @@ struct YearReviewNumberWithUnit: View {
     var alignment: Alignment = .leading
 
     var body: some View {
-        if let width {
+        if unit.isEmpty, let parts = YearReviewFormat.bothParts(number) {
+            // Both units: two lines at the same size, neither the lesser one, in about the
+            // height one line would take.
+            VStack(alignment: horizontal, spacing: -size * 0.08) {
+                ForEach(Array(parts.enumerated()), id: \.offset) { _, part in
+                    YearReviewNumberWithUnit(number: part.number, unit: part.unit, size: size * 0.6,
+                                             unitSize: unitSize * 0.75, color: color, width: width, alignment: alignment)
+                }
+            }
+            .frame(width: width, height: size * 0.9, alignment: alignment)
+        } else if let width {
             row
                 .minimumScaleFactor(0.4)
                 .frame(width: width, alignment: alignment)
@@ -119,11 +129,50 @@ struct YearReviewNumberWithUnit: View {
         }
     }
 
+    private var horizontal: HorizontalAlignment {
+        switch alignment.horizontal {
+        case .center: return .center
+        case .trailing: return .trailing
+        default: return .leading
+        }
+    }
+
     private var row: some View {
         let figure = Text(number).font(YearReviewFont.number(size)).tracking(-1)
         let suffix = Text(unit.isEmpty ? "" : " " + unit).font(YearReviewFont.number(unitSize))
         return Text("\(figure)\(suffix)")
             .foregroundStyle(color)
             .lineLimit(1)
+    }
+}
+
+/// A neon figure that may hold both units: one glowing line, or two at the same size.
+struct YearReviewNeonDistanceText: View {
+    var text: String
+    var size: CGFloat
+    var hex: UInt32
+    var alignment: HorizontalAlignment = .leading
+    var glow: Double = 0.9
+
+    var body: some View {
+        if let parts = YearReviewFormat.bothParts(text) {
+            VStack(alignment: alignment, spacing: -size * 0.06) {
+                ForEach(Array(parts.enumerated()), id: \.offset) { _, part in
+                    line(part.number, unit: part.unit, size: size * 0.56)
+                }
+            }
+        } else {
+            line(text, unit: nil, size: size)
+        }
+    }
+
+    private func line(_ number: String, unit: String?, size: CGFloat) -> some View {
+        let figure = Text(number).font(YearReviewFont.neonBold(size)).tracking(-size / 28)
+        let suffix = Text(unit.map { " " + $0 } ?? "").font(YearReviewFont.neon(size * 0.42))
+        return Text("\(figure)\(suffix)")
+            .foregroundStyle(Color(yearReviewHex: hex))
+            .lineLimit(1)
+            .minimumScaleFactor(0.5)
+            .yearReviewGlow(hex, strength: glow)
     }
 }

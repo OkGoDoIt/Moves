@@ -187,14 +187,9 @@ struct YearReviewNeonStatRow: View {
             Rectangle()
                 .fill(Color.white.opacity(0.12))
                 .frame(width: 940, height: 1)
-            HStack(alignment: .firstTextBaseline, spacing: 22) {
-                Text(number)
-                    .font(YearReviewFont.neonBold(110))
-                    .tracking(-3)
-                    .foregroundStyle(Color(yearReviewHex: hex))
-                    .lineLimit(1)
+            HStack(alignment: YearReviewFormat.bothParts(number) == nil ? .firstTextBaseline : .center, spacing: 22) {
+                YearReviewNeonDistanceText(text: number, size: 110, hex: hex, glow: 0.85)
                     .fixedSize()
-                    .yearReviewGlow(hex, strength: 0.85)
                 Text(caption)
                     .font(YearReviewFont.neon(36))
                     .foregroundStyle(Color(yearReviewHex: captionHex))

@@ -792,13 +792,7 @@ struct YearReviewNeonGettingAroundFrame: View {
             YearReviewLine(text: model.passLabel.uppercased(), font: YearReviewFont.neon(26), color: Color(yearReviewHex: 0xFFC3F2),
                            lineHeight: 34, width: 600, tracking: 3)
                 .at(40, 96)
-            Text(model.passNumber)
-                .font(YearReviewFont.neonBold(186))
-                .tracking(-7)
-                .foregroundStyle(Color(yearReviewHex: pink))
-                .lineLimit(1)
-                .minimumScaleFactor(0.5)
-                .yearReviewGlow(pink, strength: 1)
+            YearReviewNeonDistanceText(text: model.passNumber, size: 186, hex: pink, glow: 1)
                 .frame(width: 900, height: 190, alignment: .leading)
                 .at(34, 124)
             HStack(alignment: .top, spacing: 46) {
@@ -859,13 +853,21 @@ struct YearReviewNeonGettingAroundFrame: View {
                     .font(YearReviewFont.neon(26))
                     .tracking(4)
                     .foregroundStyle(YearReviewNeon.label)
-                Text(model.groundNumber)
-                    .font(YearReviewFont.neonBold(64))
-                    .foregroundStyle(Color(yearReviewHex: YearReviewPalette.neonCyan))
-                    .yearReviewGlow(YearReviewPalette.neonCyan, strength: 0.8)
-                Text(context.units.short)
-                    .font(YearReviewFont.neon(30))
-                    .foregroundStyle(Color(yearReviewHex: 0xBFF8FF))
+                if context.units.showsBoth {
+                    // Both units on one line here: the row is short, and they stay equals.
+                    Text(model.groundNumber)
+                        .font(YearReviewFont.neonBold(44))
+                        .foregroundStyle(Color(yearReviewHex: YearReviewPalette.neonCyan))
+                        .yearReviewGlow(YearReviewPalette.neonCyan, strength: 0.8)
+                } else {
+                    Text(model.groundNumber)
+                        .font(YearReviewFont.neonBold(64))
+                        .foregroundStyle(Color(yearReviewHex: YearReviewPalette.neonCyan))
+                        .yearReviewGlow(YearReviewPalette.neonCyan, strength: 0.8)
+                    Text(context.units.short)
+                        .font(YearReviewFont.neon(30))
+                        .foregroundStyle(Color(yearReviewHex: 0xBFF8FF))
+                }
                 Spacer(minLength: 8)
                 if let delta = model.groundDelta {
                     Text(delta)
@@ -889,7 +891,10 @@ struct YearReviewNeonGettingAroundFrame: View {
 
     private func row(_ row: YearReviewTransportModel.Row) -> some View {
         let hex = YearReviewNeon.modeHex(row.modeID, fallback: row.hex)
-        let barWidth = max(CGFloat(row.share) * 470, 10)
+        // Both units need a wider column for the two numbers, taken from the bar.
+        let valueWidth: CGFloat = context.units.showsBoth ? 250 : 150
+        let trackWidth = 630 - valueWidth
+        let barWidth = max(CGFloat(row.share) * (trackWidth - 10), 10)
         return HStack(spacing: 18) {
             YearReviewModeIcon(modeID: row.modeID, symbol: row.symbol, size: 48, hex: hex)
                 .yearReviewGlow(hex, strength: 0.4)
@@ -917,13 +922,10 @@ struct YearReviewNeonGettingAroundFrame: View {
                         .yearReviewGlow(hex, strength: 0.8)
                 }
             }
-            .frame(width: 480, alignment: .leading)
-            Text(row.value)
-                .font(YearReviewFont.neonBold(34))
-                .foregroundStyle(Color(yearReviewHex: hex))
-                .lineLimit(1)
-                .minimumScaleFactor(0.5)
-                .frame(width: 150, alignment: .trailing)
+            .frame(width: trackWidth, alignment: .leading)
+            YearReviewNeonDistanceText(text: row.value, size: context.units.showsBoth ? 48 : 34, hex: hex,
+                                       alignment: .trailing, glow: 0)
+                .frame(width: valueWidth, alignment: .trailing)
         }
         .frame(width: 960, height: 72, alignment: .leading)
     }
@@ -981,19 +983,25 @@ struct YearReviewNeonOnFootFrame: View {
         return YearReviewNeonPage {
             YearReviewNeonHeader(number: 5, line1: YearReviewCopyKey.footTitleLine1.text(),
                                  line2: YearReviewCopyKey.footTitleLine2.text())
-            HStack(alignment: .firstTextBaseline, spacing: 20) {
-                Text(model.totalNumber)
-                    .font(YearReviewFont.neonBold(190))
-                    .tracking(-7)
-                    .foregroundStyle(Color(yearReviewHex: Self.green))
-                    .yearReviewGlow(Self.green, strength: 1)
-                Text(context.units.short)
-                    .font(YearReviewFont.neon(56))
-                    .foregroundStyle(Color(yearReviewHex: 0xC8FFD6))
+            Group {
+                if context.units.showsBoth {
+                    YearReviewNeonDistanceText(text: model.totalNumber, size: 190, hex: Self.green, glow: 1)
+                } else {
+                    HStack(alignment: .firstTextBaseline, spacing: 20) {
+                        Text(model.totalNumber)
+                            .font(YearReviewFont.neonBold(190))
+                            .tracking(-7)
+                            .foregroundStyle(Color(yearReviewHex: Self.green))
+                            .yearReviewGlow(Self.green, strength: 1)
+                        Text(context.units.short)
+                            .font(YearReviewFont.neon(56))
+                            .foregroundStyle(Color(yearReviewHex: 0xC8FFD6))
+                    }
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.5)
+                }
             }
-            .lineLimit(1)
-            .minimumScaleFactor(0.5)
-            .frame(width: 940, alignment: .leading)
+            .frame(width: 940, height: 200, alignment: .leading)
             .at(66, 400)
             YearReviewLine(text: model.totalCaption, font: YearReviewFont.neon(32), color: YearReviewNeon.text,
                            lineHeight: 42, width: 940)

@@ -59,8 +59,8 @@ struct YearReviewCoverFrame: View {
                 VStack(spacing: 4) {
                     stampArt(model)
                         .frame(width: 96, height: 84)
-                    YearReviewLine(text: model.stampNumber, font: YearReviewFont.number(46),
-                                   color: YearReviewPalette.cardColor, lineHeight: 44, width: 160, alignment: .center)
+                    YearReviewNumberWithUnit(number: model.stampNumber, unit: "", size: 48, unitSize: 30,
+                                             color: YearReviewPalette.cardColor, width: 164, alignment: .center)
                     YearReviewLine(text: model.stampCaption.uppercased(), font: YearReviewFont.caps(20),
                                    color: YearReviewPalette.cardColor, lineHeight: 24, width: 164, alignment: .center, tracking: 2)
                 }
