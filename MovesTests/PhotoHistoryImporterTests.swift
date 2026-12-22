@@ -699,7 +699,7 @@ final class PhotoHistoryImporterTests: XCTestCase {
         var gate = PhotoRecentPassGate()
         XCTAssertTrue(gate.shouldLook(trigger: .newFixes, token: before), "the first look of a launch always runs")
 
-        gate.recordLook(token: before, photosWaitingForFixes: false)
+        gate.recordLook(token: before, photosWaitingForFixes: false, weighed: [], at: epoch)
         XCTAssertFalse(gate.shouldLook(trigger: .newFixes, token: before), "new fixes, same library")
         XCTAssertFalse(gate.shouldLook(trigger: .library, token: before), "opening the app, same library")
         XCTAssertTrue(gate.shouldLook(trigger: .library, token: after), "the library changed")
@@ -708,9 +708,40 @@ final class PhotoHistoryImporterTests: XCTestCase {
         XCTAssertTrue(gate.shouldLook(trigger: .newFixes, token: nil), "PhotoKit could not say")
 
         // A camera photo with no fix after it yet is decided once the phone's next fix arrives.
-        gate.recordLook(token: before, photosWaitingForFixes: true)
+        gate.recordLook(token: before, photosWaitingForFixes: true, weighed: [], at: epoch)
         XCTAssertTrue(gate.shouldLook(trigger: .newFixes, token: before))
         XCTAssertFalse(gate.shouldLook(trigger: .library, token: before))
+    }
+
+    /// A screenshot or a deleted photo changes the library too, and each such change read
+    /// months of it: 105 of 235 looks in December found only photos already weighed.
+    func testRecentPhotoLookStopsEarlyWhenNoPhotoIsNew() throws {
+        let hour: TimeInterval = 3_600
+        var gate = PhotoRecentPassGate()
+        XCTAssertTrue(gate.hasSomethingToWeigh(among: [], trigger: .library, now: epoch), "never looked")
+
+        gate.recordLook(token: Data("token-1".utf8), photosWaitingForFixes: true, weighed: ["a", "b"], at: epoch)
+        func isNew(_ photos: [String], _ trigger: PhotoRecentPassGate.Trigger = .library, after hours: Double) -> Bool {
+            gate.hasSomethingToWeigh(among: photos, trigger: trigger, now: epoch.addingTimeInterval(hours * hour))
+        }
+        XCTAssertFalse(isNew(["a", "b"], after: 1))
+        XCTAssertFalse(isNew(["b"], after: 1), "one was deleted, or is too old by now")
+        XCTAssertTrue(isNew(["a", "b", "c"], after: 1))
+        XCTAssertTrue(isNew(["a", "b"], .newFixes, after: 1), "a photo waited for these fixes")
+        XCTAssertTrue(isNew(["a", "b"], .access, after: 1))
+        XCTAssertTrue(isNew(["a", "b"], after: 7), "stays built since get their photos")
+
+        // Stopping early is remembered, but does not put off the next full look.
+        gate.recordNothingNew(token: Data("token-2".utf8))
+        let record = try XCTUnwrap(gate.record(madeUnder: "112", now: epoch.addingTimeInterval(5 * hour)))
+        XCTAssertEqual(record.lookedAt, epoch)
+        let stored = try JSONDecoder().decode(PhotoRecentPassGate.Record.self, from: JSONEncoder().encode(record))
+        let soon = epoch.addingTimeInterval(5 * hour + 600)
+        let relaunched = PhotoRecentPassGate(restoring: stored, madeUnder: "112", now: soon)
+        XCTAssertFalse(relaunched.shouldLook(trigger: .library, token: Data("token-2".utf8)))
+        XCTAssertFalse(relaunched.hasSomethingToWeigh(among: ["a", "b"], trigger: .library, now: soon))
+        XCTAssertEqual(relaunched.delayBeforeAttempt(trigger: .library, savesBattery: true, now: soon), 3_000)
+        XCTAssertTrue(relaunched.hasSomethingToWeigh(among: ["a"], trigger: .library, now: epoch.addingTimeInterval(7 * hour)))
     }
 
     /// iOS ends the app at most stops. A gate that forgot the library with the process
@@ -719,7 +750,7 @@ final class PhotoHistoryImporterTests: XCTestCase {
         let token = Data("token-1".utf8)
         var gate = PhotoRecentPassGate()
         XCTAssertNil(gate.record(madeUnder: "104", now: epoch), "nothing to remember before the first look")
-        gate.recordLook(token: token, photosWaitingForFixes: false)
+        gate.recordLook(token: token, photosWaitingForFixes: false, weighed: [], at: epoch)
         let record = try XCTUnwrap(gate.record(madeUnder: "104", now: epoch))
         let stored = try JSONDecoder().decode(
             PhotoRecentPassGate.Record.self, from: JSONEncoder().encode(record)
@@ -759,7 +790,7 @@ final class PhotoHistoryImporterTests: XCTestCase {
     func testRecentPhotosWaitLongerWithMovesClosedOnBattery() throws {
         var gate = PhotoRecentPassGate()
         gate.recordAttempt(at: epoch)
-        gate.recordLook(token: Data("token-1".utf8), photosWaitingForFixes: false)
+        gate.recordLook(token: Data("token-1".utf8), photosWaitingForFixes: false, weighed: [], at: epoch)
         let later = epoch.addingTimeInterval(20 * 60)
         XCTAssertEqual(gate.delayBeforeAttempt(trigger: .library, savesBattery: true, now: later), 40 * 60)
         XCTAssertEqual(gate.delayBeforeAttempt(trigger: .library, savesBattery: false, now: later), 0, "opened, or charging")

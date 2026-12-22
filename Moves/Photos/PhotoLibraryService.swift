@@ -14,6 +14,12 @@ import UIKit
 actor PhotoLibraryService: PhotoAssetProviding {
     static let shared = PhotoLibraryService()
 
+    /// PhotoKit answers by blocking the calling thread on another process, for seconds over
+    /// months of photos. This actor has a queue of its own, so it never does that to one of
+    /// the few worker threads all other async work shares.
+    private nonisolated let queue = DispatchSerialQueue(label: "Moves.PhotoLibrary", qos: .utility)
+    nonisolated var unownedExecutor: UnownedSerialExecutor { queue.asUnownedSerialExecutor() }
+
     private let imageManager = PHCachingImageManager()
 
     /// Current `.readWrite` status, including `.limited`.
@@ -908,8 +914,17 @@ final class PhotoLibraryController: ObservableObject {
     }
 
     /// Records a finished look, in memory and for the next launch.
-    private func recordRecentLook(token: Data?, photosWaitingForFixes: Bool) {
-        recentPassGate.recordLook(token: token, photosWaitingForFixes: photosWaitingForFixes)
+    private func recordRecentLook(token: Data?, photosWaitingForFixes: Bool, weighed: [PhotoAssetDescriptor]) {
+        recentPassGate.recordLook(
+            token: token,
+            photosWaitingForFixes: photosWaitingForFixes,
+            weighed: weighed.map(\.localIdentifier),
+            at: .now
+        )
+        keepRecentPassGate()
+    }
+
+    private func keepRecentPassGate() {
         if let record = recentPassGate.record(madeUnder: Self.recentPassConditions, now: .now),
            let data = try? JSONEncoder().encode(record) {
             defaults.set(data, forKey: PhotoRecentPassGate.Record.defaultsKey)
@@ -949,7 +964,14 @@ final class PhotoLibraryController: ObservableObject {
             let found = try await service.geotaggedAssets(in: interval)
             guard !found.isEmpty else {
                 defaults.set(now, forKey: PhotoLibrarySettings.lastAttachPassAtKey)
-                recordRecentLook(token: token, photosWaitingForFixes: false)
+                recordRecentLook(token: token, photosWaitingForFixes: false, weighed: [])
+                return
+            }
+            guard recentPassGate.hasSomethingToWeigh(among: found.map(\.localIdentifier), trigger: trigger, now: now) else {
+                defaults.set(now, forKey: PhotoLibrarySettings.lastAttachPassAtKey)
+                recentPassGate.recordNothingNew(token: token)
+                keepRecentPassGate()
+                Self.log.info("New photo check: none new among \(found.count) with a location")
                 return
             }
             var photosWaitingForFixes = false
@@ -1026,7 +1048,7 @@ final class PhotoLibraryController: ObservableObject {
                 }
             }
             defaults.set(now, forKey: PhotoLibrarySettings.lastAttachPassAtKey)
-            recordRecentLook(token: token, photosWaitingForFixes: photosWaitingForFixes)
+            recordRecentLook(token: token, photosWaitingForFixes: photosWaitingForFixes, weighed: found)
         } catch {
             // This runs unasked, so a failure belongs in the log, not on a screen.
             Self.log.error("New photo check failed: \(error.localizedDescription, privacy: .public)")

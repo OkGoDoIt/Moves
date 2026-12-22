@@ -119,6 +119,7 @@ struct MovesApp: App {
         if let path = ProcessInfo.processInfo.environment["MOVES_SIMULATOR_STORE"] {
             let storeURL = URL(fileURLWithPath: path)
             let cacheURL = storeURL.deletingLastPathComponent().appendingPathComponent("ShareMapCache.store")
+            TimelineStoreIndexes.addMissing(at: storeURL)
             return try ModelContainer(
                 for: schema,
                 configurations: [
@@ -156,6 +157,7 @@ struct MovesApp: App {
         let mirrors = allowsMirror && ICloudSyncSchedule.mirrorsThisProcess()
         let cloudKitDatabase: ModelConfiguration.CloudKitDatabase =
             mirrors ? .private(Self.cloudKitContainerIdentifier) : .none
+        TimelineStoreIndexes.addMissing(at: ModelConfiguration(schema: timelineSchema, cloudKitDatabase: .none).url)
         do {
             let container = try ModelContainer(
                 for: schema,

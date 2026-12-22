@@ -159,6 +159,7 @@
 		F10000013040000100000007 /* SampleStayInferenceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000013040000100000006 /* SampleStayInferenceTests.swift */; };
 		F20000013040000100000001 /* MovesRootView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F20000013040000100000000 /* MovesRootView.swift */; };
 		F20000013040000100000003 /* TimelineSchemaUpgrader.swift in Sources */ = {isa = PBXBuildFile; fileRef = F20000013040000100000002 /* TimelineSchemaUpgrader.swift */; };
+		F2A0000130B0000100000012 /* TimelineStoreIndexes.swift in Sources */ = {isa = PBXBuildFile; fileRef = F2A0000130B0000100000011 /* TimelineStoreIndexes.swift */; };
 		F2A0000130B0000100000002 /* LaunchLog.swift in Sources */ = {isa = PBXBuildFile; fileRef = F2A0000130B0000100000001 /* LaunchLog.swift */; };
 		F20000013040000100000005 /* TimelineLocator.swift in Sources */ = {isa = PBXBuildFile; fileRef = F20000013040000100000004 /* TimelineLocator.swift */; };
 		D4A7DA010000000100000002 /* PlaceTimeZone.swift in Sources */ = {isa = PBXBuildFile; fileRef = D4A7DA010000000100000001 /* PlaceTimeZone.swift */; };
@@ -567,6 +568,7 @@
 		F10000013040000100000004 /* SampleStayInference.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SampleStayInference.swift; sourceTree = "<group>"; };
 		F10000013040000100000006 /* SampleStayInferenceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SampleStayInferenceTests.swift; sourceTree = "<group>"; };
 		F20000013040000100000000 /* MovesRootView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MovesRootView.swift; sourceTree = "<group>"; };
+		F2A0000130B0000100000011 /* TimelineStoreIndexes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TimelineStoreIndexes.swift; sourceTree = "<group>"; };
 		F20000013040000100000002 /* TimelineSchemaUpgrader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TimelineSchemaUpgrader.swift; sourceTree = "<group>"; };
 		F2A0000130B0000100000001 /* LaunchLog.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LaunchLog.swift; sourceTree = "<group>"; };
 		F20000013040000100000004 /* TimelineLocator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TimelineLocator.swift; sourceTree = "<group>"; };
@@ -871,6 +873,7 @@
 				F21000013050000100000000 /* TimelineItemActions.swift */,
 				F30000013050000100000000 /* RouteRendering.swift */,
 				F30000013050000100000002 /* SpeedProfileBuilder.swift */,
+				F2A0000130B0000100000011 /* TimelineStoreIndexes.swift */,
 				F20000013040000100000002 /* TimelineSchemaUpgrader.swift */,
 				F2A0000130B0000100000001 /* LaunchLog.swift */,
 				F20000013040000100000004 /* TimelineLocator.swift */,
@@ -1812,6 +1815,7 @@
 				F21000013050000100000001 /* TimelineItemActions.swift in Sources */,
 				F30000013050000100000001 /* RouteRendering.swift in Sources */,
 				F30000013050000100000003 /* SpeedProfileBuilder.swift in Sources */,
+				F2A0000130B0000100000012 /* TimelineStoreIndexes.swift in Sources */,
 				F20000013040000100000003 /* TimelineSchemaUpgrader.swift in Sources */,
 				F2A0000130B0000100000002 /* LaunchLog.swift in Sources */,
 				F20000013040000100000005 /* TimelineLocator.swift in Sources */,
@@ -2014,7 +2018,7 @@
 				CLANG_ENABLE_OBJC_WEAK = NO;
 				CODE_SIGN_ENTITLEMENTS = QuickLookThumbnails/QuickLookThumbnails.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 111;
+				CURRENT_PROJECT_VERSION = 112;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = QuickLookThumbnails/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
@@ -2037,7 +2041,7 @@
 				CLANG_ENABLE_OBJC_WEAK = NO;
 				CODE_SIGN_ENTITLEMENTS = QuickLookThumbnails/QuickLookThumbnails.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 111;
+				CURRENT_PROJECT_VERSION = 112;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = QuickLookThumbnails/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
@@ -2186,7 +2190,7 @@
 				ASSETCATALOG_COMPILER_INCLUDE_ALL_APPICON_ASSETS = YES;
 				CODE_SIGN_ENTITLEMENTS = Moves/Moves.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 111;
+				CURRENT_PROJECT_VERSION = 112;
 				DEVELOPMENT_ASSET_PATHS = "\"Moves/Preview Content\"";
 				ENABLE_PREVIEWS = YES;
 				ENABLE_USER_SCRIPT_SANDBOXING = NO;
@@ -2235,7 +2239,7 @@
 				ASSETCATALOG_COMPILER_INCLUDE_ALL_APPICON_ASSETS = YES;
 				CODE_SIGN_ENTITLEMENTS = Moves/Moves.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 111;
+				CURRENT_PROJECT_VERSION = 112;
 				DEVELOPMENT_ASSET_PATHS = "\"Moves/Preview Content\"";
 				ENABLE_PREVIEWS = YES;
 				ENABLE_USER_SCRIPT_SANDBOXING = NO;
@@ -2283,7 +2287,7 @@
 				CLANG_ENABLE_OBJC_WEAK = NO;
 				CODE_SIGN_ENTITLEMENTS = QuickLookPreview/QuickLookPreview.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 111;
+				CURRENT_PROJECT_VERSION = 112;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = QuickLookPreview/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
@@ -2355,7 +2359,7 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_ENTITLEMENTS = "Moves Watch App/MovesWatch.entitlements";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 111;
+				CURRENT_PROJECT_VERSION = 112;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = "Moves Watch App/Info.plist";
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -2381,7 +2385,7 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_ENTITLEMENTS = "Moves Watch App/MovesWatch.entitlements";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 111;
+				CURRENT_PROJECT_VERSION = 112;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = "Moves Watch App/Info.plist";
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -2407,7 +2411,7 @@
 				APPLICATION_EXTENSION_API_ONLY = YES;
 				CODE_SIGN_ENTITLEMENTS = "Moves Widgets/MovesWidgets.entitlements";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 111;
+				CURRENT_PROJECT_VERSION = 112;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = "Moves Widgets/MovesWidgets-Info.plist";
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -2433,7 +2437,7 @@
 				APPLICATION_EXTENSION_API_ONLY = YES;
 				CODE_SIGN_ENTITLEMENTS = "Moves Widgets/MovesWidgets.entitlements";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 111;
+				CURRENT_PROJECT_VERSION = 112;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = "Moves Widgets/MovesWidgets-Info.plist";
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -2459,7 +2463,7 @@
 				APPLICATION_EXTENSION_API_ONLY = YES;
 				CODE_SIGN_ENTITLEMENTS = "Moves Widgets/MovesWidgets.entitlements";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 111;
+				CURRENT_PROJECT_VERSION = 112;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = "Moves Widgets/MovesWidgets-Info.plist";
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -2486,7 +2490,7 @@
 				APPLICATION_EXTENSION_API_ONLY = YES;
 				CODE_SIGN_ENTITLEMENTS = "Moves Widgets/MovesWidgets.entitlements";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 111;
+				CURRENT_PROJECT_VERSION = 112;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = "Moves Widgets/MovesWidgets-Info.plist";
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -2514,7 +2518,7 @@
 				CLANG_ENABLE_OBJC_WEAK = NO;
 				CODE_SIGN_ENTITLEMENTS = QuickLookPreview/QuickLookPreview.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 111;
+				CURRENT_PROJECT_VERSION = 112;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = QuickLookPreview/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 26.0;

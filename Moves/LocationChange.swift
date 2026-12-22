@@ -159,7 +159,12 @@ struct OneShotLocationRequestGate {
     }
 }
 
+/// Asked on the main actor, where the rebuild runs, so a question never waits for a worker thread.
+@MainActor
 protocol MotionClassifier {
+    /// False for a while after a question went unanswered: a nil then means "ask again
+    /// later", not "no data".
+    var isAnswering: Bool { get }
     func classifyTransport(start: Date, end: Date, locations: [CLLocation]) async -> (mode: TransportMode, confidence: Double)
     /// Steps in the interval, or nil when there is no step data: the interval is older
     /// than the pedometer's history, or the query failed. Zero means nobody walked.
@@ -177,6 +182,7 @@ protocol MotionClassifier {
 }
 
 extension MotionClassifier {
+    var isAnswering: Bool { true }
     func activities(start: Date, end: Date) async -> [TripModeSplit.Activity]? { nil }
     func dominantActivity(start: Date, end: Date) async -> TransportMode? { nil }
     func approachWasAutomotive(before date: Date) async -> Bool { false }
@@ -212,21 +218,62 @@ extension TimelineAssembler {
     }
 }
 
-final class CoreMotionTransportClassifier: MotionClassifier {
+// Declared apart from the class, whose speed rules are used off the main actor too.
+extension CoreMotionTransportClassifier: MotionClassifier {}
+
+final class CoreMotionTransportClassifier {
     private let activityManager = CMMotionActivityManager()
     private let pedometer = CMPedometer()
     private let defaults: UserDefaults
     private static let minimumDistanceForNonStationaryOverride: CLLocationDistance = 450
 
-    init(defaults: UserDefaults = .standard) {
+    /// Core Motion left a question unanswered; none are asked until then.
+    @MainActor private var silentUntil: Date?
+    /// How long to leave Core Motion alone after that. A pass can ask hundreds of
+    /// questions, and waiting out the limit on each one held a rebuild up for minutes.
+    private static let silence: TimeInterval = 120
+
+    nonisolated init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
     }
+
+    @MainActor var isAnswering: Bool { silentUntil.map { $0 <= .now } ?? true }
+
+    private enum Answer<Value> {
+        case answered(Value?)
+        case none
+    }
+
+    /// Asks Core Motion one question, and gives up on it after `queryTimeLimit`: a query
+    /// can go unanswered for good when iOS suspends the app part-way.
+    @MainActor
+    private func ask<Value>(_ question: (@escaping (Value?) -> Void) -> Void) async -> Value? {
+        guard isAnswering else { return nil }
+        let answer = await BoundedWait.answer(seconds: Self.queryTimeLimit, fallback: Answer<Value>.none) { finish in
+            question { finish(.answered($0)) }
+        }
+        switch answer {
+        case .answered(let value):
+            silentUntil = nil
+            return value
+        case .none:
+            silentUntil = Date.now.addingTimeInterval(Self.silence)
+            Self.log.notice("Core Motion left a question unanswered; asking again in \(Int(Self.silence)) s")
+            return nil
+        }
+    }
+
+    private static let log = MovesLogger(category: "Capture")
 
     private func restrict(_ mode: TransportMode, confidence: Double, locations: [CLLocation]) -> (mode: TransportMode, confidence: Double) {
         AutomaticTransportModes.load(from: defaults).restrict(mode: mode, confidence: confidence, locations: locations)
     }
 
-    func classifyTransport(start: Date, end: Date, locations: [CLLocation]) async -> (mode: TransportMode, confidence: Double) {
+    @MainActor func classifyTransport(
+        start: Date,
+        end: Date,
+        locations: [CLLocation]
+    ) async -> (mode: TransportMode, confidence: Double) {
         guard end > start else { return (.stationary, 0.25) }
         let fallback = Self.inferredMode(from: locations, preferences: AutomaticTransportModes.load(from: defaults))
 
@@ -280,14 +327,14 @@ final class CoreMotionTransportClassifier: MotionClassifier {
         return restrict(mode, confidence: min(max(confidence, 0), 0.59), locations: locations)
     }
 
-    func approachWasAutomotive(before date: Date) async -> Bool {
+    @MainActor func approachWasAutomotive(before date: Date) async -> Bool {
         guard CMMotionActivityManager.isActivityAvailable() else { return false }
         let start = date.addingTimeInterval(-12 * 60)
         guard let activities = await queryActivities(from: start, to: date) else { return false }
         return activities.contains { $0.automotive && $0.confidence != .low }
     }
 
-    func recentlyWalking(at date: Date) async -> Bool {
+    @MainActor func recentlyWalking(at date: Date) async -> Bool {
         guard CMMotionActivityManager.isActivityAvailable() else { return false }
         let start = date.addingTimeInterval(-5 * 60)
         guard let activities = await queryActivities(from: start, to: date), !activities.isEmpty else {
@@ -353,30 +400,22 @@ final class CoreMotionTransportClassifier: MotionClassifier {
     /// as zero steps, which would read as "nobody walked".
     static let pedometerHistory: TimeInterval = MoveSegment.pedometerHistory
 
-    func stepCount(start: Date, end: Date) async -> Int? {
+    @MainActor func stepCount(start: Date, end: Date) async -> Int? {
         guard CMPedometer.isStepCountingAvailable(), end > start,
               start > Date.now.addingTimeInterval(-Self.pedometerHistory + 60)
         else {
             return nil
         }
 
-        let pedometer = pedometer
-        // Core Motion can leave a query unanswered when iOS suspends the app part-way.
-        return await BoundedWait.run(seconds: Self.queryTimeLimit, fallback: nil) {
-            await withCheckedContinuation { continuation in
-                pedometer.queryPedometerData(from: start, to: end) { data, error in
-                    // No data is not zero steps: the rules treat nil as unknown.
-                    guard error == nil, let data else {
-                        continuation.resume(returning: nil)
-                        return
-                    }
-                    continuation.resume(returning: data.numberOfSteps.intValue)
-                }
+        return await ask { answer in
+            pedometer.queryPedometerData(from: start, to: end) { data, error in
+                // No data is not zero steps: the rules treat nil as unknown.
+                answer(error == nil ? data?.numberOfSteps.intValue : nil)
             }
         }
     }
 
-    func dominantActivity(start: Date, end: Date) async -> TransportMode? {
+    @MainActor func dominantActivity(start: Date, end: Date) async -> TransportMode? {
         guard CMMotionActivityManager.isActivityAvailable(),
               let activities = await queryActivities(from: start, to: end),
               !activities.isEmpty
@@ -391,7 +430,7 @@ final class CoreMotionTransportClassifier: MotionClassifier {
         return scores.max { $0.value < $1.value }?.key
     }
 
-    func activities(start: Date, end: Date) async -> [TripModeSplit.Activity]? {
+    @MainActor func activities(start: Date, end: Date) async -> [TripModeSplit.Activity]? {
         guard CMMotionActivityManager.isActivityAvailable(),
               let activities = await queryActivities(from: start, to: end),
               !activities.isEmpty
@@ -401,19 +440,12 @@ final class CoreMotionTransportClassifier: MotionClassifier {
 
     private static let queryTimeLimit: TimeInterval = 6
 
-    private func queryActivities(from start: Date, to end: Date) async -> [CMMotionActivity]? {
+    @MainActor private func queryActivities(from start: Date, to end: Date) async -> [CMMotionActivity]? {
         guard end > start else { return nil }
 
-        let activityManager = activityManager
-        return await BoundedWait.run(seconds: Self.queryTimeLimit, fallback: nil) {
-            await withCheckedContinuation { continuation in
-                activityManager.queryActivityStarting(from: start, to: end, to: .main) { activities, error in
-                    guard error == nil else {
-                        continuation.resume(returning: nil)
-                        return
-                    }
-                    continuation.resume(returning: activities)
-                }
+        return await ask { answer in
+            activityManager.queryActivityStarting(from: start, to: end, to: .main) { activities, error in
+                answer(error == nil ? activities : nil)
             }
         }
     }
@@ -667,7 +699,7 @@ final class DefaultTimelineAssembler: TimelineAssembler {
                 await fillAutomaticPlaceLabelIfNeeded(forPlaceID: visitPlace.id)
                 try repository.saveIfNeeded()
             } catch {
-                print("Failed to build timeline segment: \(error.localizedDescription)")
+                Self.timelineLog.error("Failed to file a visit: \(error.localizedDescription, privacy: .public)")
             }
 
             await reconcile(scope)
@@ -734,7 +766,7 @@ final class DefaultTimelineAssembler: TimelineAssembler {
         }
 
         pendingScope = scope
-        let driver = Task { @MainActor in
+        let driver = Task(executorPreference: CaptureExecutor.shared) { @MainActor in
             while let next = self.pendingScope {
                 self.pendingScope = nil
                 self.activeScope = next
@@ -796,6 +828,8 @@ final class DefaultTimelineAssembler: TimelineAssembler {
                 guard !wanted.isEmpty, queries < Self.stepQueriesPerPass else { break }
                 for interval in wanted.prefix(Self.stepQueriesPerPass - queries) {
                     let steps = await motionClassifier.stepCount(start: interval.start, end: interval.end)
+                    // No answer is not "no data": it is left open for the next pass to ask.
+                    guard motionClassifier.isAnswering else { break }
                     stopStepEvidence.record(steps, for: interval)
                     queries += 1
                 }
@@ -806,6 +840,7 @@ final class DefaultTimelineAssembler: TimelineAssembler {
                         && !result.newPlaces.contains { $0.id == place.id }
                 }
                 result.newPlaces = survivors + result.newPlaces
+                guard motionClassifier.isAnswering else { break }
             }
             _ = stopStepEvidence.takeWanted()
             rebuildCount += 1
@@ -819,7 +854,10 @@ final class DefaultTimelineAssembler: TimelineAssembler {
             Self.timelineLog.debug(
                 "Rebuilt \(scope, privacy: .public) in \(Self.milliseconds(rebuilt)) ms (\(Self.milliseconds(total)) ms with classification)"
             )
-            await afterRebuild?()
+            if let afterRebuild {
+                // It writes for the widgets and the watch, which must not hold up capture.
+                await BoundedWait.run(seconds: 20, fallback: ()) { await afterRebuild() }
+            }
         } catch {
             Self.timelineLog.error("Failed to rebuild stops from fixes: \(error.localizedDescription, privacy: .public)")
         }
@@ -973,6 +1011,14 @@ final class DefaultTimelineAssembler: TimelineAssembler {
                     transportMode = primary.mode
                 }
             }
+            // Core Motion did not answer about this trip. A guess from speed would stand for
+            // good, since later passes leave a trip that has a mode, so it keeps the mode it
+            // had or stays unknown, which every pass tries again.
+            let awaitsMotion = leg.keptMode == nil && !motionClassifier.isAnswering
+            if awaitsMotion {
+                transportMode = before?.mode ?? .unknown
+                if transportMode == .unknown { distance = leg.keptDistance ?? leg.distanceMeters }
+            }
             guard let startPlace = try repository.livePlace(id: startID),
                   let endPlace = try repository.livePlace(id: endID) else { continue }
             let between = try repository.samples(from: leg.startDate, to: leg.endDate)
@@ -1002,7 +1048,7 @@ final class DefaultTimelineAssembler: TimelineAssembler {
                 }
                 // Parts follow the trip: found again with a new mode, or kept and clipped
                 // to the trip's ends when only those moved.
-                let wanted = leg.keptMode == nil
+                let wanted = leg.keptMode == nil && !awaitsMotion
                     ? parts
                     : TripModeSplit.clamped(move.modeParts, start: move.startDate, end: move.endDate, totalDistance: move.distanceMeters)
                 if wanted != move.modeParts {
@@ -1033,7 +1079,7 @@ final class DefaultTimelineAssembler: TimelineAssembler {
                 : relabeledByRules)
             // Only recent, recorded trips are worth a question: nobody should be asked
             // about imported history or last month.
-            if asksForReview, move.reviewState == .none, move.transportModeSource == .auto, unsureOfMode,
+            if asksForReview, !awaitsMotion, move.reviewState == .none, move.transportModeSource == .auto, unsureOfMode,
                self.now().timeIntervalSince(move.startDate) <= TimelineReviewHeuristics.newQuestionWindow,
                !TimelineReviewHeuristics.isImportedHistory(move) {
                 move.reviewState = .pending
@@ -1211,7 +1257,7 @@ final class DefaultTimelineAssembler: TimelineAssembler {
                 return
             }
         } catch {
-            print("Failed to reuse a nearby place label: \(error.localizedDescription)")
+            Self.timelineLog.error("Failed to reuse a nearby place name: \(error.localizedDescription, privacy: .public)")
         }
 
         // A lookup needs the network, and capture runs in the background where a request
@@ -1235,7 +1281,7 @@ final class DefaultTimelineAssembler: TimelineAssembler {
                 try repository.setAutomaticLabel(resolvedName, for: placeID)
                 try repository.saveIfNeeded()
             } catch {
-                print("Failed to persist automatic place label: \(error.localizedDescription)")
+                Self.timelineLog.error("Failed to save an automatic place name: \(error.localizedDescription, privacy: .public)")
             }
         }
     }
@@ -1271,7 +1317,7 @@ final class MovesLocationCaptureManager: NSObject, ObservableObject, LocationCap
     /// Only the active request owns this manager. Passive and continuous fixes never
     /// complete the request, and a late callback from a cancelled request has no owner.
     private var oneShotManager: CLLocationManager?
-    private var oneShotTimeoutTask: Task<Void, Never>?
+    private var oneShotTimer: CaptureTimer?
     private let userDefaults: UserDefaults
     #if targetEnvironment(simulator)
     let isDemoMode = true
@@ -1304,7 +1350,8 @@ final class MovesLocationCaptureManager: NSObject, ObservableObject, LocationCap
     private var deliveredFixesSinceHeartbeat = 0
     private var lastDeliveredFixAt: Date?
     private var lastHeartbeatAt: Date?
-    private var heartbeatTask: Task<Void, Never>?
+    private var heartbeatTimer: CaptureTimer?
+    private let workerThreadWatch = WorkerThreadWatch()
     private var lastSessionRestartAt: Date?
     /// The last motion Core Motion was sure of. A second of "unknown" in the middle of a
     /// walk should not change how the walk is recorded.
@@ -1320,7 +1367,7 @@ final class MovesLocationCaptureManager: NSObject, ObservableObject, LocationCap
     private var appliedShowsIndicator = false
     private let motionActivityManager = CMMotionActivityManager()
     private var isReceivingMotionUpdates = false
-    private var settleCheckTask: Task<Void, Never>?
+    private var settleCheckTimer: CaptureTimer?
     private var balancedWalkingAccuracy = BalancedWalkingAccuracy()
     private var continuousSessionStartedAt: Date? {
         didSet {
@@ -1333,12 +1380,12 @@ final class MovesLocationCaptureManager: NSObject, ObservableObject, LocationCap
     /// When the trip being followed right now began, or nil while staying put. The
     /// timeline shows the trip in progress from the fixes recorded since then.
     @Published private(set) var followedTripStartedAt: Date?
-    private var temporaryRouteTrackingExpiryTask: Task<Void, Never>?
+    private var temporaryRouteTrackingExpiryTimer: CaptureTimer?
     /// When the short post-ride / departure fix burst should stop.
     private var lastMileEndsAt: Date?
     /// When the current burst began, so a hike cannot chain bursts into all-day GPS.
     private var lastMileStartedAt: Date?
-    private var lastMileExpiryTask: Task<Void, Never>?
+    private var lastMileExpiryTimer: CaptureTimer?
     private var lastMileRecentLocations: [CLLocation] = []
     private var lastMileNeedsRebuild = false
     private var temporaryRouteTrackingEnergyStateObserverTokens: [NSObjectProtocol] = []
@@ -2117,19 +2164,15 @@ final class MovesLocationCaptureManager: NSObject, ObservableObject, LocationCap
             && !isTemporaryRouteTrackingActive
             && isAuthorizedForTracking
         guard needsChecks else {
-            settleCheckTask?.cancel()
-            settleCheckTask = nil
+            settleCheckTimer?.cancel()
+            settleCheckTimer = nil
             return
         }
-        guard settleCheckTask == nil else { return }
+        guard settleCheckTimer == nil else { return }
 
         let interval = CapturePolicy.Tuning.settleCheckInterval
-        settleCheckTask = Task { [weak self] in
-            while !Task.isCancelled {
-                try? await Task.sleep(for: .seconds(interval))
-                guard !Task.isCancelled, let self else { return }
-                self.runSettleCheck()
-            }
+        settleCheckTimer = CaptureTimer(after: interval, every: interval) { [weak self] in
+            self?.runSettleCheck()
         }
     }
 
@@ -2186,13 +2229,11 @@ final class MovesLocationCaptureManager: NSObject, ObservableObject, LocationCap
     /// Runs for the life of the process. It only writes log lines, and it does not keep the
     /// app awake: when iOS suspends the app the lines stop, which is what they are for.
     private func startHeartbeat() {
-        guard heartbeatTask == nil else { return }
-        heartbeatTask = Task { [weak self] in
-            while !Task.isCancelled {
-                try? await Task.sleep(for: .seconds(30))
-                guard !Task.isCancelled, let self else { return }
-                self.logTripHeartbeat(now: .now)
-            }
+        guard heartbeatTimer == nil else { return }
+        heartbeatTimer = CaptureTimer(after: 30, every: 30) { [weak self] in
+            guard let self else { return }
+            self.logTripHeartbeat(now: .now)
+            self.workerThreadWatch.check(doing: self.pipeline.statusDescription)
         }
     }
 
@@ -2410,17 +2451,15 @@ final class MovesLocationCaptureManager: NSObject, ObservableObject, LocationCap
     }
 
     private func scheduleLastMileExpiry() {
-        lastMileExpiryTask?.cancel()
+        lastMileExpiryTimer?.cancel()
         guard let endsAt = lastMileEndsAt else { return }
         let seconds = endsAt.timeIntervalSinceNow
         guard seconds > 0 else {
             expireLastMile()
             return
         }
-        let nanoseconds = UInt64((seconds * 1_000_000_000).rounded())
-        lastMileExpiryTask = Task { [weak self] in
-            try? await Task.sleep(nanoseconds: nanoseconds)
-            guard !Task.isCancelled, let self, self.lastMileEndsAt == endsAt else { return }
+        lastMileExpiryTimer = CaptureTimer(after: seconds) { [weak self] in
+            guard let self, self.lastMileEndsAt == endsAt else { return }
             self.expireLastMile()
         }
     }
@@ -2433,8 +2472,8 @@ final class MovesLocationCaptureManager: NSObject, ObservableObject, LocationCap
         lastMileEndsAt = nil
         lastMileStartedAt = nil
         lastMileRecentLocations.removeAll()
-        lastMileExpiryTask?.cancel()
-        lastMileExpiryTask = nil
+        lastMileExpiryTimer?.cancel()
+        lastMileExpiryTimer = nil
     }
 
     private func expireLastMile() {
@@ -2483,9 +2522,8 @@ final class MovesLocationCaptureManager: NSObject, ObservableObject, LocationCap
         manager.desiredAccuracy = self.manager.desiredAccuracy
         manager.delegate = self
         oneShotManager = manager
-        oneShotTimeoutTask = Task { [weak self, weak manager] in
-            try? await Task.sleep(for: .seconds(OneShotLocationRequestGate.requestWindow))
-            guard !Task.isCancelled, let self, let manager, manager === self.oneShotManager else { return }
+        oneShotTimer = CaptureTimer(after: OneShotLocationRequestGate.requestWindow) { [weak self, weak manager] in
+            guard let self, let manager, manager === self.oneShotManager else { return }
             Self.captureLog.notice("Foreground location request expired; released its manager")
             self.cancelOneShotLocation()
         }
@@ -2493,8 +2531,8 @@ final class MovesLocationCaptureManager: NSObject, ObservableObject, LocationCap
     }
 
     private func releaseOneShotManager() {
-        oneShotTimeoutTask?.cancel()
-        oneShotTimeoutTask = nil
+        oneShotTimer?.cancel()
+        oneShotTimer = nil
         oneShotManager?.delegate = nil
         oneShotManager?.stopUpdatingLocation()
         oneShotManager = nil
@@ -2596,23 +2634,14 @@ final class MovesLocationCaptureManager: NSObject, ObservableObject, LocationCap
             return
         }
 
-        let nanoseconds = UInt64((secondsUntilExpiry * 1_000_000_000).rounded())
-        temporaryRouteTrackingExpiryTask = Task { [weak self] in
-            do {
-                try await Task.sleep(nanoseconds: nanoseconds)
-            } catch {
-                return
-            }
-
-            await MainActor.run {
-                self?.expireTemporaryRouteTrackingIfStillCurrent(expectedEndDate: endsAt)
-            }
+        temporaryRouteTrackingExpiryTimer = CaptureTimer(after: secondsUntilExpiry) { [weak self] in
+            self?.expireTemporaryRouteTrackingIfStillCurrent(expectedEndDate: endsAt)
         }
     }
 
     private func cancelTemporaryRouteTrackingExpiryTask() {
-        temporaryRouteTrackingExpiryTask?.cancel()
-        temporaryRouteTrackingExpiryTask = nil
+        temporaryRouteTrackingExpiryTimer?.cancel()
+        temporaryRouteTrackingExpiryTimer = nil
     }
 
     private func persistTemporaryRouteTrackingState() {

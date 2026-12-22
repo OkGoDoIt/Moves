@@ -124,6 +124,9 @@ struct PhotoRecentPassGate: Equatable {
     /// Camera photos the last look left waiting for fixes around them.
     private(set) var photosWaitingForFixes = false
     private var lastAttemptAt: Date?
+    /// The photos the last full look weighed, and when.
+    private var weighedPhotos: Set<String> = []
+    private var weighedAt: Date?
 
     /// What a finished look leaves for the next launch. iOS ends the app at most stops, and
     /// a gate that had forgotten the library looked again after every one of those starts.
@@ -139,7 +142,11 @@ struct PhotoRecentPassGate: Equatable {
         /// The build and photo settings the look was made under. Another build, or a
         /// setting changed since, looks again.
         var madeUnder: String
+        /// The last full look.
         var lookedAt: Date
+        var weighedPhotos: Set<String>?
+        /// The last look of any kind, for the wait before the next.
+        var attemptedAt: Date?
     }
 
     init() {}
@@ -152,7 +159,9 @@ struct PhotoRecentPassGate: Equatable {
         hasLooked = true
         photosWaitingForFixes = record.photosWaitingForFixes
         // iOS starts Moves at most departures, and each start would look again at once.
-        lastAttemptAt = record.lookedAt
+        lastAttemptAt = record.attemptedAt ?? record.lookedAt
+        weighedPhotos = record.weighedPhotos ?? []
+        weighedAt = record.lookedAt
     }
 
     /// Nil before the first look.
@@ -162,7 +171,9 @@ struct PhotoRecentPassGate: Equatable {
             token: lastToken,
             photosWaitingForFixes: photosWaitingForFixes,
             madeUnder: madeUnder,
-            lookedAt: now
+            lookedAt: weighedAt ?? now,
+            weighedPhotos: weighedPhotos,
+            attemptedAt: now
         )
     }
 
@@ -186,10 +197,29 @@ struct PhotoRecentPassGate: Equatable {
         return trigger == .newFixes && photosWaitingForFixes
     }
 
-    mutating func recordLook(token: Data?, photosWaitingForFixes: Bool) {
+    /// Whether the recent photos hold one the last full look did not weigh. Any change to
+    /// the library moves its token, a screenshot or a deleted photo too: 105 of 235 looks
+    /// in December found the photos of the look before, and read months of the library to
+    /// say whose they were.
+    func hasSomethingToWeigh(among photos: [String], trigger: Trigger, now: Date) -> Bool {
+        guard trigger != .access, hasLooked, let weighedAt else { return true }
+        if trigger == .newFixes, photosWaitingForFixes { return true }
+        let age = now.timeIntervalSince(weighedAt)
+        guard age >= 0, age <= Record.maximumAge else { return true }
+        return !weighedPhotos.isSuperset(of: photos)
+    }
+
+    /// The library changed, but not in a way this look is about.
+    mutating func recordNothingNew(token: Data?) {
+        lastToken = token
+    }
+
+    mutating func recordLook(token: Data?, photosWaitingForFixes: Bool, weighed photos: [String], at now: Date) {
         lastToken = token
         hasLooked = true
         self.photosWaitingForFixes = photosWaitingForFixes
+        weighedPhotos = Set(photos)
+        weighedAt = now
     }
 }
 

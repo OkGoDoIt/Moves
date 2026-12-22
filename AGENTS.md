@@ -203,7 +203,29 @@ What that record showed on Roger's phone (Dec 2026, builds 93–103):
 - A look for new photos is expensive because telling whose photos they are reads months of
   the library: 22 seconds and 2.6 GB in `assetsd` for nine new photos. With Moves closed and
   off the charger there is at most one an hour (`PhotoRecentPassGate`); opening Moves or
-  plugging in looks sooner.
+  plugging in looks sooner. Any change to the library asks for a look, a screenshot too, so
+  a look reads the last days first and stops there when they hold no photo the last full
+  look did not weigh (105 of 235 looks in December).
+- The timeline tables had no indexes up to build 111 (194,000 fixes, 146,000 photos), so
+  storing one fix read the whole table twice, on the main thread: 255 photo fixes took 28
+  seconds on the phone. SwiftData applies `#Index` only when it creates or migrates a store,
+  and adding one does not count as a change that needs migrating (a test that opens a copy
+  of the store with another schema does migrate it, and so hides what the app's store
+  lacks). So every index is declared twice: `#Index` on the model for new stores, and
+  `TimelineStoreIndexes.all` for the rest, which `addMissing` adds before the store opens.
+  A test compares the two lists. A new lookup by a property that neither lists reads the
+  whole table.
+- Nothing that must happen on time may need one of Swift's shared worker threads. On
+  Dec 13 and 17 something blocked all of them (most likely the old log reads; not proven)
+  and rebuilds stood still for 10 and 25 minutes, along with every `Task.sleep`, the limits
+  on the rebuild's own questions, and the settle check that rests the GPS. A task that has
+  waited, on the main actor too, passes through one of those threads before it goes on, so a
+  timer alone is not enough. Capture's timers are `CaptureTimer` (main queue, no task),
+  `BoundedWait` keeps time on its own queue, capture's long tasks (the pipeline and the
+  rebuild) start with `CaptureExecutor` as their preferred executor, and code that blocks
+  (PhotoKit, file coordination) runs on a queue of its own, never in a plain actor or a
+  detached task. `WorkerThreadWatch` logs "Worker threads have not answered" if it happens
+  again, with what capture was doing.
 - The capture policy itself was not the waste: on build 103 the sessions that looked like
   false starts were a real departure underground, where fixes are too poor to show movement.
   Do not shorten the settle times on that evidence.

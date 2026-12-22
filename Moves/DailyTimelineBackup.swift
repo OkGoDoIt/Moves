@@ -70,17 +70,26 @@ enum DailyTimelineBackup {
     /// Writes yesterday's timeline into the app's iCloud Drive folder.
     ///
     /// Resolving the ubiquity container is a blocking call that can take seconds on
-    /// its first use, so the whole job runs off the main thread.
+    /// its first use, so the whole job runs on a queue of its own: not on the main thread,
+    /// and not on one of the few worker threads all other async work shares.
     @discardableResult
     static func saveYesterday(
         in modelContainer: ModelContainer,
         userDefaults: UserDefaults = .standard,
         now: Date = .now
     ) async throws -> URL {
-        let work = Task.detached(priority: .userInitiated) {
+        try await Writer.shared.write(in: modelContainer, userDefaults: userDefaults, now: now)
+    }
+
+    private actor Writer {
+        static let shared = Writer()
+
+        private nonisolated let queue = DispatchSerialQueue(label: "Moves.DailyTimelineBackup", qos: .utility)
+        nonisolated var unownedExecutor: UnownedSerialExecutor { queue.asUnownedSerialExecutor() }
+
+        func write(in modelContainer: ModelContainer, userDefaults: UserDefaults, now: Date) throws -> URL {
             try writeYesterday(in: modelContainer, userDefaults: userDefaults, now: now)
         }
-        return try await withTaskCancellationHandler(operation: { try await work.value }, onCancel: { work.cancel() })
     }
 
     private static func writeYesterday(

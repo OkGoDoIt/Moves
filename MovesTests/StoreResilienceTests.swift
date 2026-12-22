@@ -30,6 +30,68 @@ final class StoreResilienceTests: XCTestCase {
         XCTAssertEqual(updated.earliestBeginDate, firstDate)
     }
 
+    /// SwiftData builds the declared indexes for a new store only. Every store made before
+    /// they were declared gets the same ones from `TimelineStoreIndexes`, with its rows intact.
+    func testAnOlderStoreGetsTheIndexesANewOneIsMadeWith() throws {
+        let directory = try makeTemporaryDirectory()
+        let storeURL = directory.appendingPathComponent("default.store")
+        XCTAssertEqual(TimelineStoreIndexes.addMissing(at: storeURL), 0)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: storeURL.path), "Looking must not make a store")
+
+        let taken = Date(timeIntervalSince1970: 1_800_000_000)
+        func fixes(in container: ModelContainer) throws -> [LocationSample] {
+            let end = taken.addingTimeInterval(1)
+            return try ModelContext(container).fetch(FetchDescriptor<LocationSample>(
+                predicate: #Predicate { $0.timestamp >= taken && $0.timestamp < end }
+            ))
+        }
+        try autoreleasepool {
+            let container = try makeContainer(storeURL: storeURL)
+            let repository = SwiftDataTimelineRepository(modelContext: ModelContext(container))
+            _ = try repository.appendSamples(
+                from: [CLLocation(coordinate: .init(latitude: 1, longitude: 2), altitude: 0, horizontalAccuracy: 5,
+                                  verticalAccuracy: 5, timestamp: taken)],
+                source: .continuous
+            )
+            XCTAssertEqual(try fixes(in: container).count, 1)
+        }
+
+        // The two lists of indexes are one list: a new `#Index` belongs in both.
+        let declared = try Self.query("SELECT sql FROM sqlite_master WHERE name LIKE '%SwiftDataIndex%'", in: storeURL)
+        let wanted = TimelineStoreIndexes.all.map { $0.sql.replacingOccurrences(of: "IF NOT EXISTS ", with: "") }
+        XCTAssertEqual(Set(declared), Set(wanted))
+        XCTAssertEqual(TimelineStoreIndexes.addMissing(at: storeURL), 0)
+
+        // A store from before, opened by this build.
+        for index in TimelineStoreIndexes.all { _ = try Self.query("DROP INDEX \(index.name)", in: storeURL) }
+        XCTAssertEqual(TimelineStoreIndexes.addMissing(at: storeURL), TimelineStoreIndexes.all.count)
+        XCTAssertEqual(
+            Set(try Self.query("SELECT sql FROM sqlite_master WHERE name LIKE '%SwiftDataIndex%'", in: storeURL)),
+            Set(declared)
+        )
+        XCTAssertEqual(try fixes(in: makeContainer(storeURL: storeURL)).count, 1)
+        XCTAssertEqual(try Self.query("PRAGMA integrity_check", in: storeURL), ["ok"])
+    }
+
+    /// The first column of every row `sql` returns.
+    private static func query(_ sql: String, in storeURL: URL) throws -> [String] {
+        var handle: OpaquePointer?
+        defer { sqlite3_close(handle) }
+        guard sqlite3_open_v2(storeURL.path, &handle, SQLITE_OPEN_READWRITE, nil) == SQLITE_OK else {
+            throw CocoaError(.fileReadUnknown)
+        }
+        var statement: OpaquePointer?
+        defer { sqlite3_finalize(statement) }
+        guard sqlite3_prepare_v2(handle, sql, -1, &statement, nil) == SQLITE_OK else {
+            throw CocoaError(.fileReadCorruptFile, userInfo: [NSDebugDescriptionErrorKey: String(cString: sqlite3_errmsg(handle))])
+        }
+        var rows: [String] = []
+        while sqlite3_step(statement) == SQLITE_ROW {
+            if let text = sqlite3_column_text(statement, 0) { rows.append(String(cString: text)) }
+        }
+        return rows
+    }
+
     func testAutomaticModeCleanupAndUndoPreserveRealStore() throws {
         let backup = try Self.latestDeviceBackup()
         let directory = try makeTemporaryDirectory()
@@ -422,6 +484,7 @@ final class StoreResilienceTests: XCTestCase {
             try FileManager.default.copyItem(at: source, to: target)
             try FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: target.path)
         }
+        TimelineStoreIndexes.addMissing(at: storeURL)
         let container = try makeContainer(storeURL: storeURL)
         // The launch purge first, as the app runs it before any view exists.
         let launchPurgeStarted = ContinuousClock.now
@@ -1023,8 +1086,11 @@ final class RetiredRowVisibilityTests: XCTestCase {
         let container = try makeContainer()
         let context = ModelContext(container)
         let repository = SwiftDataTimelineRepository(modelContext: context)
-        let base = Calendar.current.startOfDay(for: Date().addingTimeInterval(-86_400)).addingTimeInterval(8 * 3_600)
         let home = CLLocationCoordinate2D(latitude: 10.76, longitude: 106.70)
+        // Days are filed on the clock where the stop is, whatever zone the tests run in.
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = try XCTUnwrap(PlaceTimeZone.timeZone(at: home))
+        let base = calendar.startOfDay(for: Date().addingTimeInterval(-86_400)).addingTimeInterval(8 * 3_600)
         let ghostSpot = CLLocationCoordinate2D(latitude: 10.78, longitude: 106.70)
         let workSpot = CLLocationCoordinate2D(latitude: 10.80, longitude: 106.70)
         // Home 08–10, a drive to work 10–12, work 12–15; then a walk 15–16 to a stop 16–17

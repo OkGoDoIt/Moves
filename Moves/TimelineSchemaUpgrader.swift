@@ -29,9 +29,8 @@ enum TimelineSchemaUpgrader {
     ///
     /// The upgrade deletes duplicate rows on its own context, and touching a row another
     /// context has deleted aborts the process. Work that walks the store waits for this.
-    static func waitUntilFinished() async {
-        let task = await MainActor.run { running }
-        await task?.value
+    @MainActor static func waitUntilFinished() async {
+        await running?.value
     }
 
     /// Schedules an upgrade when the stored version is behind `currentVersion`.
@@ -195,7 +194,7 @@ enum TimelineSchemaUpgrader {
                 }
                 store.clear()
             } catch {
-                print("Removing rejected photo stays failed: \(error.localizedDescription)")
+                LaunchLog.logger.error("Removing rejected photo stays failed: \(error.localizedDescription, privacy: .public)")
             }
         }
     }
@@ -364,7 +363,7 @@ enum TimelineSchemaUpgrader {
                 try context.save()
             }
         } catch {
-            print("Settling review questions failed: \(error.localizedDescription)")
+            LaunchLog.logger.error("Settling review questions failed: \(error.localizedDescription, privacy: .public)")
         }
     }
 

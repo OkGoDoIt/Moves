@@ -1,4 +1,5 @@
 import CoreLocation
+import os
 import SwiftData
 import XCTest
 @testable import Moves
@@ -62,7 +63,7 @@ final class CaptureHardeningTests: XCTestCase {
         // A request while a covering rebuild runs, with nothing written since, is that rebuild.
         assembler.events.removeAll()
         pipeline.rebuild(.week)
-        await Task.yield()
+        await waitUntilRunning(pipeline)
         XCTAssertEqual(assembler.events, [], "Still running")
         pipeline.rebuild(.recentTrip(since: start))
         pipeline.rebuild(.week)
@@ -73,7 +74,7 @@ final class CaptureHardeningTests: XCTestCase {
         // A fix written behind the running rebuild means the next one is needed.
         assembler.events.removeAll()
         pipeline.rebuild(.week)
-        await Task.yield()
+        await waitUntilRunning(pipeline)
         pipeline.store([fix(metersEast: 30, at: start.addingTimeInterval(30), accuracy: 5)], source: .continuous)
         pipeline.rebuild(.week)
         await pipeline.drain()
@@ -109,7 +110,7 @@ final class CaptureHardeningTests: XCTestCase {
         assembler.rebuildDelay = .milliseconds(50)
         let pipeline = CaptureIngestPipeline(assembler: assembler, backgroundTime: .unavailable)
         pipeline.rebuild(.week)
-        await Task.yield()
+        await waitUntilRunning(pipeline)
         pipeline.store([fix(metersEast: 0, at: start, accuracy: 5), fix(metersEast: 9, at: start.addingTimeInterval(4), accuracy: 5)], source: .continuous)
         pipeline.visit(CLVisit())
 
@@ -117,6 +118,13 @@ final class CaptureHardeningTests: XCTestCase {
         XCTAssertEqual(assembler.immediateWrites, 2)
         await pipeline.drain()
         XCTAssertEqual(assembler.events, ["rebuild week", "visit"], "The written fixes are not written twice")
+    }
+
+    /// The first job starts a moment after it was asked for, on the pipeline's own task.
+    private func waitUntilRunning(_ pipeline: CaptureIngestPipeline) async {
+        let limit = ContinuousClock.now + .seconds(5)
+        while pipeline.statusDescription == "idle", ContinuousClock.now < limit { await Task.yield() }
+        XCTAssertNotEqual(pipeline.statusDescription, "idle")
     }
 
     func testExpirationFlushesFixesBeforeEndingBackgroundTime() async {
@@ -130,7 +138,7 @@ final class CaptureHardeningTests: XCTestCase {
         )
         let pipeline = CaptureIngestPipeline(assembler: assembler, backgroundTime: time)
         pipeline.rebuild(.week)
-        await Task.yield()
+        await waitUntilRunning(pipeline)
         pipeline.store([fix(metersEast: 0, at: start, accuracy: 5)], source: .continuous)
 
         expire?()
@@ -182,6 +190,102 @@ final class CaptureHardeningTests: XCTestCase {
 
         let prompt: String? = await BoundedWait.run(seconds: 5, fallback: nil) { "In time" }
         XCTAssertEqual(prompt, "In time")
+    }
+
+    /// Dec 13 and 17: something blocked Swift's worker threads, the limits on a rebuild's
+    /// questions needed one of those threads too, and the rebuild stood still for 10 and 25
+    /// minutes. The settle check that rests the GPS stopped with it.
+    ///
+    /// Runs on the executor capture's tasks use. The test's own task does not: like any
+    /// other, it would wait for the blocked threads before going on.
+    func testLimitsAndTimersHoldWhileEveryWorkerThreadIsBlocked() async throws {
+        let capture = Task(executorPreference: CaptureExecutor.shared) { @MainActor in
+            await self.checkLimitsAndTimersWithBlockedWorkerThreads()
+        }
+        await capture.value
+    }
+
+    private func checkLimitsAndTimersWithBlockedWorkerThreads() async {
+        let released = OSAllocatedUnfairLock(initialState: false)
+        defer { released.withLock { $0 = true } }
+        // Each priority has threads of its own, about one per core.
+        for priority in [TaskPriority.high, .medium, .low, .background] {
+            for _ in 0..<(ProcessInfo.processInfo.activeProcessorCount * 2) {
+                Task.detached(priority: priority) { Self.block(until: released) }
+            }
+        }
+        // Long enough for the blockers to have taken every thread there is.
+        let asked = ContinuousClock.now
+        await Self.waitOnMainQueue(seconds: 0.5)
+        XCTAssertLessThan(ContinuousClock.now - asked, .seconds(3), "The main queue needs no worker thread")
+
+        let started = ContinuousClock.now
+        var ticks = 0
+        let timer = CaptureTimer(after: 0.05, every: 0.05) { ticks += 1 }
+        let watch = WorkerThreadWatch()
+        watch.check(doing: "test")
+
+        let name: String? = await BoundedWait.run(seconds: 0.3, fallback: nil) { "Needs a worker thread" }
+        XCTAssertNil(name, "No worker thread was free to answer, so this did not test anything")
+        let steps: Int? = await BoundedWait.answer(seconds: 0.3, fallback: nil) { _ in }
+        XCTAssertNil(steps)
+        XCTAssertLessThan(ContinuousClock.now - started, .seconds(3))
+        XCTAssertGreaterThan(ticks, 3)
+        timer.cancel()
+
+        // A job that waits, and the one behind it, in the pipeline as the app starts it.
+        let assembler = RecordingAssembler()
+        let pipeline = CaptureIngestPipeline(assembler: assembler, backgroundTime: .unavailable)
+        var isDone = false
+        pipeline.run("wait") { await Self.waitOnMainQueue(seconds: 0.1) }
+        pipeline.run("next") { isDone = true }
+        await Self.waitOnMainQueue(seconds: 1)
+        XCTAssertTrue(isDone, "The pipeline waited for the blocked threads")
+
+        watch.check(doing: "test")
+        XCTAssertFalse(watch.isSilent, "One slow moment is not a stall")
+        watch.check(doing: "test")
+        XCTAssertTrue(watch.isSilent)
+    }
+
+    /// Holds the calling thread the way a blocking system call does.
+    private nonisolated static func block(until released: OSAllocatedUnfairLock<Bool>) {
+        // A limit, so a failure here cannot hang the rest of the run.
+        let limit = ContinuousClock.now + .seconds(20)
+        while !released.withLock({ $0 }), ContinuousClock.now < limit { usleep(5_000) }
+    }
+
+    private static func waitOnMainQueue(seconds: TimeInterval) async {
+        await withCheckedContinuation { continuation in
+            DispatchQueue.main.asyncAfter(deadline: .now() + seconds) { continuation.resume() }
+        }
+    }
+
+    /// A trip written while Core Motion is quiet would keep a guess from speed for good,
+    /// since later passes leave a trip that has a mode. It waits for the answer instead.
+    func testATripWrittenWhileMotionIsQuietIsClassifiedOnceItAnswers() async throws {
+        let motion = SilentMotion()
+        let (assembler, container) = try makeAssembler(resolver: NoNames(), motion: motion)
+        let began = Date().addingTimeInterval(-6 * 3_600)
+        for stop in 0..<4 {
+            let arrival = began.addingTimeInterval(TimeInterval(stop) * 3_600)
+            assembler.storeImmediately(stayFixes(at: Double(stop) * 260, from: arrival, minutes: 56), source: .continuous)
+        }
+        func trips() throws -> [MoveSegment] {
+            try ModelContext(container).fetch(FetchDescriptor<MoveSegment>.live())
+        }
+        await assembler.reconcile(.week)
+        XCTAssertEqual(try trips().map(\.transportMode), [.unknown, .unknown, .unknown])
+        XCTAssertTrue(try trips().allSatisfy { $0.reviewState == .none }, "Nothing to ask the person yet")
+
+        motion.isAnswering = true
+        await assembler.reconcile(.week)
+        XCTAssertEqual(try trips().map(\.transportMode), [.walking, .walking, .walking])
+
+        // Quiet again: what is known stays.
+        motion.isAnswering = false
+        await assembler.reconcile(.week)
+        XCTAssertEqual(try trips().map(\.transportMode), [.walking, .walking, .walking])
     }
 
     // MARK: Rebuild coalescing in the assembler
@@ -712,10 +816,20 @@ final class CaptureHardeningTests: XCTestCase {
         for suffix in ["", "-wal", "-shm"] where FileManager.default.fileExists(atPath: path + suffix) {
             try FileManager.default.copyItem(atPath: path + suffix, toPath: storeURL.path + suffix)
         }
-        let schema = Schema(MovesTimelineSchema.models)
+        if ProcessInfo.processInfo.environment["MOVES_CAPTURE_NO_INDEXES"] != "1" {
+            TimelineStoreIndexes.addMissing(at: storeURL)
+        }
+        // Opened with the app's own schema. With any other, SwiftData migrates the copy
+        // first, which adds the indexes and hides what the app's store lacks.
         let container = try ModelContainer(
-            for: schema,
-            configurations: [ModelConfiguration(schema: schema, url: storeURL, cloudKitDatabase: .none)]
+            for: Schema(MovesTimelineSchema.models + [ShareMapAggregate.self]),
+            configurations: [
+                ModelConfiguration(schema: Schema(MovesTimelineSchema.models), url: storeURL, cloudKitDatabase: .none),
+                ModelConfiguration(
+                    "ShareMapCache", schema: Schema([ShareMapAggregate.self]),
+                    url: directory.appendingPathComponent("ShareMapCache.store"), cloudKitDatabase: .none
+                ),
+            ]
         )
         let context = ModelContext(container)
         let repository = SwiftDataTimelineRepository(modelContext: context)
@@ -757,6 +871,17 @@ final class CaptureHardeningTests: XCTestCase {
         let realSamples = try ModelContext(container).fetchCount(FetchDescriptor<LocationSample>())
         _ = await time(.week, runs: 1)
         lines.append("real store (\(realSamples) fixes): week \(await time(.week)) ms, trip \(await time(tripScope)) ms")
+
+        // Photo locations from the last days, as a new photo check stores them.
+        let photoFixes = (0..<40).map { index in
+            CLLocation(
+                coordinate: .init(latitude: 10 + Double(index) / 100, longitude: 20), altitude: 0,
+                horizontalAccuracy: 10, verticalAccuracy: 10, timestamp: now.addingTimeInterval(TimeInterval(-index) * 5_000 - 30 * 86_400)
+            )
+        }
+        let storing = Date()
+        assembler.storeImmediately(photoFixes, source: .cameraPhoto)
+        lines.append("store 40 photo fixes \(Int(Date().timeIntervalSince(storing) * 1_000)) ms")
 
         var added = 0
         for day in 0..<(historyOnly ? 0 : 7) {
@@ -900,7 +1025,10 @@ final class CaptureHardeningTests: XCTestCase {
         return fixes.filter { $0.timestamp <= end }
     }
 
-    private func makeAssembler(resolver: PlaceNameResolver) throws -> (DefaultTimelineAssembler, ModelContainer) {
+    private func makeAssembler(
+        resolver: PlaceNameResolver,
+        motion: MotionClassifier? = nil
+    ) throws -> (DefaultTimelineAssembler, ModelContainer) {
         let schema = Schema(MovesTimelineSchema.models)
         let container = try ModelContainer(
             for: schema,
@@ -908,7 +1036,7 @@ final class CaptureHardeningTests: XCTestCase {
         )
         let assembler = DefaultTimelineAssembler(
             repository: SwiftDataTimelineRepository(modelContainer: container),
-            motionClassifier: UnknownMotion(),
+            motionClassifier: motion ?? UnknownMotion(),
             placeNameResolver: resolver
         )
         return (assembler, container)
@@ -956,6 +1084,21 @@ private struct UnknownMotion: MotionClassifier {
     }
 
     func stepCount(start: Date, end: Date) async -> Int? { nil }
+}
+
+/// Core Motion while it leaves questions unanswered, then once it answers again.
+@MainActor
+private final class SilentMotion: MotionClassifier {
+    var isAnswering = false
+
+    /// While quiet, the guess from speed the real classifier falls back to.
+    func classifyTransport(start: Date, end: Date, locations: [CLLocation]) async -> (mode: TransportMode, confidence: Double) {
+        isAnswering ? (.walking, 0.9) : (.cycling, 0.4)
+    }
+
+    func stepCount(start: Date, end: Date) async -> Int? {
+        isAnswering ? Int(end.timeIntervalSince(start) * 1.4) : nil
+    }
 }
 
 private struct NoNames: PlaceNameResolver {

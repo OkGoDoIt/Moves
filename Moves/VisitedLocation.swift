@@ -237,8 +237,13 @@ extension Array where Element == LocationSample {
     }
 }
 
+// An `#Index` on a timeline model reaches only new stores. Add it to
+// `TimelineStoreIndexes.all` too, which brings existing stores up to date.
+
 @Model
 final class DayTimeline {
+    #Index<DayTimeline>([\.dayKey], [\.dayStart])
+
     var dayKey: String = ""
     var dayStart: Date = Date.now
     var createdAt: Date = Date.now
@@ -410,6 +415,8 @@ extension DayTimeline {
 
 @Model
 final class VisitPlace {
+    #Index<VisitPlace>([\.arrivalDate], [\.id])
+
     var id: UUID = UUID()
     var arrivalDate: Date = Date.now
     var departureDate: Date? = nil
@@ -599,6 +606,8 @@ extension VisitPlace {
 
 @Model
 final class MoveSegment {
+    #Index<MoveSegment>([\.startDate], [\.dedupeKey], [\.id])
+
     var id: UUID = UUID()
     var dedupeKey: String = ""
     var startDate: Date = Date.now
@@ -841,6 +850,8 @@ struct TripModePart: Codable, Equatable, Sendable {
 
 @Model
 final class LocationSample {
+    #Index<LocationSample>([\.timestamp], [\.dedupeKey])
+
     var dedupeKey: String = ""
     var timestamp: Date = Date.now
     var latitude: Double = 0
@@ -1026,6 +1037,8 @@ final class KnownPlace {
 /// A photo from the user's library associated with a visit (thumbnail shown inline).
 @Model
 final class PhotoAttachment {
+    #Index<PhotoAttachment>([\.capturedAt], [\.assetLocalIdentifier])
+
     var assetLocalIdentifier: String = ""
     var capturedAt: Date = Date.now
     var latitude: Double? = nil
