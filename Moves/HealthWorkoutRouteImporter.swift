@@ -240,12 +240,13 @@ private actor HealthWorkoutRouteImportWorker {
                 for route in routes {
                     try await throwIfImportShouldStop()
                     let locations = try await locations(for: route)
-                    guard locations.count >= 2 else { continue }
+                    guard locations.count >= 2,
+                          let mode = HealthWorkoutTrips.modes[workout.workoutActivityType] else { continue }
 
                     try importRouteTrack(
                         locations: locations,
                         source: .healthWorkoutRoute,
-                        transportMode: transportMode(for: workout.workoutActivityType)
+                        transportMode: mode
                     )
                     importedRouteCount += 1
                     importedSampleCount += locations.count
@@ -319,7 +320,7 @@ private actor HealthWorkoutRouteImportWorker {
         limit: Int
     ) async throws -> [HKWorkout] {
         let sampleType = HKObjectType.workoutType()
-        let predicate = samplePredicate(startDate: startDate, endDate: endDate)
+        let predicate = HealthWorkoutTrips.predicate(startingAt: startDate, endingBefore: endDate)
         let sort = NSSortDescriptor(
             key: HKSampleSortIdentifierStartDate,
             ascending: false
@@ -338,37 +339,11 @@ private actor HealthWorkoutRouteImportWorker {
                 }
 
                 let workouts = (samples as? [HKWorkout] ?? [])
-                    .filter { Self.supportedWorkoutActivityTypes.contains($0.workoutActivityType) }
                     .sorted(by: { $0.startDate > $1.startDate })
                 continuation.resume(returning: workouts)
             }
 
             healthStore.execute(query)
-        }
-    }
-
-    private func samplePredicate(startDate: Date?, endDate: Date?) -> NSPredicate? {
-        switch (startDate, endDate) {
-        case let (start?, end?):
-            return HKQuery.predicateForSamples(
-                withStart: start,
-                end: end,
-                options: [.strictStartDate, .strictEndDate]
-            )
-        case let (start?, nil):
-            return HKQuery.predicateForSamples(
-                withStart: start,
-                end: nil,
-                options: [.strictStartDate]
-            )
-        case let (nil, end?):
-            return HKQuery.predicateForSamples(
-                withStart: nil,
-                end: end,
-                options: [.strictEndDate]
-            )
-        case (nil, nil):
-            return nil
         }
     }
 
@@ -443,30 +418,41 @@ private actor HealthWorkoutRouteImportWorker {
         }
         return reduced
     }
+}
 
-    private func transportMode(for activityType: HKWorkoutActivityType) -> TransportMode {
-        switch activityType {
-        case .running:
-            return .running
-        case .cycling, .handCycling:
-            return .cycling
-        case .walking, .hiking:
-            return .walking
-        case .swimming:
-            return .swimming
-        default:
-            return .unknown
-        }
-    }
-
-    private static let supportedWorkoutActivityTypes: Set<HKWorkoutActivityType> = [
-        .running,
-        .cycling,
-        .handCycling,
-        .walking,
-        .hiking,
-        .swimming
+/// The workouts whose routes are trips.
+enum HealthWorkoutTrips {
+    /// How each kind of workout travels. The rest are left out: most are time at one place
+    /// (a match, a gym session), and Moves has no mode for skiing or skating. A route brought
+    /// in without a mode would erase the one a recorded trip already has.
+    static let modes: [HKWorkoutActivityType: TransportMode] = [
+        .running: .running,
+        .wheelchairRunPace: .running,
+        .walking: .walking,
+        .hiking: .walking,
+        .wheelchairWalkPace: .walking,
+        .cycling: .cycling,
+        .handCycling: .cycling,
+        .swimming: .swimming,
+        .paddleSports: .boat,
+        .rowing: .boat,
+        .sailing: .boat,
     ]
+
+    /// These workouts between two dates. The query itself leaves the other kinds out, so an
+    /// import that reads a batch at a time can take an empty batch as the end: dropping them
+    /// from each batch afterward ended the import at the first 40 gym sessions in a row.
+    static func predicate(startingAt start: Date?, endingBefore end: Date?) -> NSPredicate {
+        let kinds = NSCompoundPredicate(orPredicateWithSubpredicates: modes.keys.map(HKQuery.predicateForWorkouts(with:)))
+        guard start != nil || end != nil else { return kinds }
+        var options: HKQueryOptions = []
+        if start != nil { options.insert(.strictStartDate) }
+        if end != nil { options.insert(.strictEndDate) }
+        return NSCompoundPredicate(andPredicateWithSubpredicates: [
+            kinds,
+            HKQuery.predicateForSamples(withStart: start, end: end, options: options),
+        ])
+    }
 }
 
 extension HealthWorkoutRouteImporter {

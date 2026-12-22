@@ -1,5 +1,51 @@
 # Upstream integration
 
+## December 22, 2026 review
+
+Reviewed upstream [`7ba8d81d`](https://github.com/holgerkrupp/Moves/commit/7ba8d81d68a7fcbcb31792bc66c53ec31e0065ae)
+(9 commits, December 10–13) against fork `8f059f2c` (build 112), and every other public
+copy. Use `7ba8d81d` as the next review baseline.
+
+- Upstream's five other branches (`codex/*`, `fix/*`, `perf/*`) hold nothing `main` lacks.
+- [`productinfo/moves`](https://github.com/productinfo/moves) is an old copy with no commits
+  of its own. [`malinkang/Moves`](https://github.com/malinkang/Moves) has four (December
+  1–2), reviewed through `b85ef503`. GitHub code search finds no unlinked copies.
+- Their `CloudDataPresence` package has changed only in its docs since the version we pin.
+
+Nothing was merged or cherry-picked. Two fixes came out of the comparison, both written
+for this fork.
+
+| Adopted | Source | What changed here |
+| --- | --- | --- |
+| Health route import stopped early | `malinkang` `d3abb192` | That fork stopped filtering workouts by kind. Doing so hid a bug both upstream and this fork had: workouts were read 40 at a time, the kinds without trips were dropped afterward, and a batch left empty was taken for the end. Forty gym sessions in a row ended the import. Our query now asks HealthKit only for the kinds that are trips (`HealthWorkoutTrips`). Paddling, rowing, sailing, and wheelchair workouts were added. Their "import every kind" was not: a route with no known mode would overwrite the mode a recorded trip already has. |
+| "Continue to Always" did nothing | `malinkang` `d0c7a454` | iOS honors one request for Always per install, and the first permission request uses it. The Timeline card now opens Settings, in the words Settings → Tracking already used. |
+
+| Not adopted | Source | Why |
+| --- | --- | --- |
+| **Shifting mainland China points to GCJ-02** | `malinkang` `b85ef503` | Would move Roger's China history (1,192 stays) about 500 m off. Rendered from the US, Apple's standard and satellite maps line up with unshifted WGS-84 points (Palace Museum, Pearl Tower); the shifted points land streets away. The stored data is unshifted too: of 1,245 comparisons between a China stay and the fixes or photos inside it, 3 looked shifted. Apple serves another map inside mainland China, where the shift is probably right. If a phone there shows an offset, the fix must depend on which map is served, never on the coordinate alone. |
+| Sparse-gap stays and trips from motion alone (#206) | `877ecb0b`, `32a3ce48` | They rebuild a day whose fixes are hours apart. Our capture follows trips, and `SampleStayInference` keeps nights out of trips: no recorded trip since November 27 is over 3 hours at walking pace or slower. With both fixes at one place, two minutes of walking is enough for their rule to add an out-and-back trip, so a walk around the house becomes one. |
+| Stops must not outvote travel in a trip's mode (#208) | `58d50a3c` | Sound idea, no shown benefit. Seven recorded trips are labeled stationary, none after December 4. In the clearest one the ride was about 14% of the trip, under their 25% threshold, and the motion history to check the rest is gone. Their speed rules would also bring back guesses we removed: running and cycling from average speed, and rail from distance. Reconsider if new stationary trips appear while their motion history is still on the phone (7 days). |
+| Short legs called flights above 45 km/h | `58d50a3c` | Upstream's own bug. Ours needs 20 km and a sustained 40 m/s; there is no recorded flight under 50 km. |
+| Closing open visits at the next trip (#207) | `fd61c387` | The week rebuild already does this: one open stay in the store, the current one. |
+| Keeping Core Motion history past 7 days (#209) | `034c3cc1` | Nothing here would read it: the rebuild covers the 7 days iOS keeps. It also writes to the synced store during capture, the kind of write that made iCloud our largest battery cost. |
+| Indexes with a schema change | `9b15df6c` | Build 112 adds the same indexes, and more, without migrating the store. |
+| Whole-table reads for undo, uploads, and route matching; row menus built on every redraw | `bce825c5`, `32a3ce48` | Checked: ours already look rows up by id and build menus when opened. |
+| Motion rows in the raw-fix CSV, "Approximate stay" labels, Simplified Chinese | `877ecb0b`, `fd61c387`, `d0c7a454` | Diagnostics or product choices with no request behind them. The translation covers upstream's text, most of which this fork has rewritten. |
+
+### December 22 verification
+
+- Health import, through real HealthKit on an iOS 27.0 simulator with 45 gym sessions
+  newer than a run, a paddle, and a ski session: the old query's first batch held no trips,
+  which ended the import. The new one brought in the run and the paddle, left the ski
+  session out, and added nothing when run again. The check needs taps on Apple's permission
+  sheet, so it is not in the suite; `HealthTimelineSyncTests` guards what the query asks for.
+- The permission card and the Health settings page were looked at on an iPhone 17 at the
+  standard text size. The card's button opened the Settings app.
+- Map alignment was measured with `MKMapSnapshotter` on a Mac in the US. How a phone inside
+  mainland China draws these points has not been checked.
+- The full suite passed with build 114's changes: 886 tests, 26 skipped, none failed. That
+  includes opening and rebuilding a copy of that day's phone store with every row kept.
+
 ## December 4, 2026 review
 
 Reviewed upstream [`f936998d`](https://github.com/holgerkrupp/Moves/commit/f936998dc6ea3532b6fab4fcc0e2bd19c7a20562)

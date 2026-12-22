@@ -1,4 +1,5 @@
 import CoreLocation
+import HealthKit
 import SwiftData
 import XCTest
 @testable import Moves
@@ -265,6 +266,29 @@ final class HealthTimelineSyncTests: XCTestCase {
             if move.transportMode != was.0 { XCTAssertTrue(was.2, "Mode changed only where automatic changes are allowed") }
             if abs(move.distanceMeters - was.1) >= 1 { XCTAssertTrue(was.3, "Distance changed only on eligible sensor trips") }
         }
+    }
+
+    /// The route import reads 40 workouts at a time and stops at an empty batch. Gym sessions
+    /// used to be dropped after each batch was read, so 40 in a row ended the import with
+    /// every older run and ride unread.
+    ///
+    /// Only HealthKit's own database can run one of its predicates, so this checks what the
+    /// query asks for: the kinds that are trips, whatever the dates.
+    func testRouteImportQueryAsksOnlyForWorkoutsThatAreTrips() {
+        let start = Date(timeIntervalSince1970: 1_790_000_000), end = start.addingTimeInterval(86_400)
+        for (from, before) in [(nil, nil), (start, nil), (nil, end), (start, end)] as [(Date?, Date?)] {
+            let asked = HealthWorkoutTrips.predicate(startingAt: from, endingBefore: before).predicateFormat
+            func asks(for kind: HKWorkoutActivityType) -> Bool {
+                asked.contains(HKQuery.predicateForWorkouts(with: kind).predicateFormat)
+            }
+            for kind in [HKWorkoutActivityType.running, .walking, .hiking, .cycling, .swimming, .paddleSports] {
+                XCTAssertTrue(asks(for: kind), "Trips of kind \(kind.rawValue) are read")
+            }
+            for kind in [HKWorkoutActivityType.functionalStrengthTraining, .yoga, .tennis, .downhillSkiing] {
+                XCTAssertFalse(asks(for: kind), "Kind \(kind.rawValue) must not fill a batch")
+            }
+        }
+        XCTAssertFalse(HealthWorkoutTrips.modes.values.contains(.unknown), "A route must not erase a recorded trip's mode")
     }
 
     private static func latestDeviceBackup() throws -> URL {

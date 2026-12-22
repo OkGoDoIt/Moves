@@ -1003,7 +1003,7 @@ struct HealthWorkoutRouteImportSettingsView: View {
             return String(localized: "Resume picks up from the last workout it checked.")
         }
 
-        return String(localized: "Adds the routes of every past workout in Apple Health.")
+        return String(localized: "Adds the routes of past walks, runs, rides, swims, and boat trips from Apple Health.")
     }
 
     private func notifyActivitySettingChanged() {

@@ -888,11 +888,13 @@ struct ContentView: View {
                 action: .requestAuthorization
             )
         case .authorizedWhenInUse:
+            // iOS asks about Always once per install, and Moves asks right after location is
+            // first allowed. A second request does nothing, so this goes to Settings.
             return TrackingPermissionPrompt(
-                title: "Allow Always for background tracking",
-                message: "We can already read your location while the app is open. Tap below to switch to Always so Moves can keep recording in the background.",
-                buttonTitle: "Continue to Always",
-                action: .requestAuthorization
+                title: "Recording only while Moves is open",
+                message: "Choose Always in Settings so Moves can record in the background.",
+                buttonTitle: "Open Settings",
+                action: .openSettings
             )
         case .denied:
             return TrackingPermissionPrompt(
