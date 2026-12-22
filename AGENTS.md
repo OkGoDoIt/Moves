@@ -200,8 +200,11 @@ What that record showed on Roger's phone (Dec 2026, builds 93–103):
 - Spotlight is sent only the stays that changed: `SpotlightIndexRecord` keeps what it last
   received for each stay. Up to build 110 one new stay re-donated all 23,000, about 50
   seconds of `searchd` at most openings.
-- A look for new photos is expensive because telling whose photos they are reads months of
-  the library: 22 seconds and 2.6 GB in `assetsd` for nine new photos. With Moves closed and
+- A look for new photos is expensive: 22 seconds and 2.6 GB in `assetsd` for nine new
+  photos. Most of it is the asking. On Dec 22 the last three days alone (500 items) took 10
+  seconds, and those plus three months (10,000 items) 11 to 17, so a look asks PhotoKit
+  once and uses the answer twice; never split one question into several smaller ones. The
+  log has each look's timings ("answered in"). With Moves closed and
   off the charger there is at most one an hour (`PhotoRecentPassGate`); opening Moves or
   plugging in looks sooner. Any change to the library asks for a look, a screenshot too, so
   a look reads the last days first and stops there when they hold no photo the last full

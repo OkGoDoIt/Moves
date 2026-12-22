@@ -105,7 +105,7 @@ struct PhotoFixStatus: Equatable, Sendable {
 struct PhotoRecentPassGate: Equatable {
     private static let minimumAutomaticInterval: TimeInterval = 3 * 60
     /// With Moves closed and the phone off the charger. To tell whose photos they are, a
-    /// look reads three months of the library: 22 seconds and 2.6 GB on Roger's phone, once
+    /// look asks about months of the library: 22 seconds and 2.6 GB on Roger's phone, once
     /// for nearly every photo taken on a day out. Opening Moves or charging looks sooner.
     private static let minimumIntervalOnBattery: TimeInterval = 60 * 60
 

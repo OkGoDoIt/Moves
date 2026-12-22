@@ -72,54 +72,85 @@ actor PhotoLibraryService: PhotoAssetProviding {
         return try Self.readRoll(Self.fetch(in: interval)).map(\.entry)
     }
 
-    /// The ledger for photos inside `interval`, from the weeks kept since the last look and
-    /// what the library says has changed (`RecentLibraryRoll`).
-    func recentOriginLedger(around interval: DateInterval, now: Date = .now) async throws -> PhotoOriginLedger {
-        let span = PhotoOriginLedger.span(around: interval)
+    /// Photos with a place taken inside `interval`, and everything the ledger needs about
+    /// the days it covers, from one question to PhotoKit.
+    func recentPhotos(in interval: DateInterval, now: Date = .now) async throws -> RecentPhotoRead {
         // Read first, so a change that lands meanwhile is read again next time.
         let token = Self.changeToken()
+        let start = min(interval.start, now.addingTimeInterval(-RecentLibraryRoll.freshReach))
+        var read = RecentPhotoRead(photos: [], roll: [:], start: start, token: token)
+        guard hasReadAccess else { return read }
+        let started = ContinuousClock.now
+        let assets = Self.fetch(in: DateInterval(start: start, end: PhotoOriginLedger.span(around: interval).end))
+        let count = assets.count
+        let answered = Self.milliseconds(since: started)
+        assets.enumerateObjects { asset, _, stop in
+            if Task.isCancelled {
+                stop.pointee = true
+                return
+            }
+            autoreleasepool {
+                if let entry = Self.rollEntry(for: asset) { read.roll[asset.localIdentifier] = entry }
+                if let taken = asset.creationDate, taken >= interval.start, taken < interval.end,
+                   let photo = Self.descriptor(for: asset) {
+                    read.photos.append(photo)
+                }
+            }
+        }
+        try Task.checkCancellation()
+        read.photos.sort { $0.capturedAt < $1.capturedAt }
+        Self.log.info(
+            "Recent photos: \(count) since \(Int(now.timeIntervalSince(start) / 86_400)) days ago, answered in \(answered) ms, read in \(Self.milliseconds(since: started) - answered) ms"
+        )
+        return read
+    }
+
+    /// The ledger for photos inside `interval`, from the weeks kept since the last look and
+    /// what the library says has changed (`RecentLibraryRoll`).
+    func recentOriginLedger(
+        around interval: DateInterval,
+        with read: RecentPhotoRead,
+        now: Date = .now
+    ) async throws -> PhotoOriginLedger {
+        let span = PhotoOriginLedger.span(around: interval)
         let started = ContinuousClock.now
 
         var kept: RecentLibraryRoll?
         // With access to a chosen few, a change of the choice is not a change to the library.
-        if authorizationStatus == .authorized, let token,
+        if authorizationStatus == .authorized, let token = read.token,
            var roll = RecentLibraryRoll.load(), roll.covers(from: span.start, now: now),
            let changes = Self.changes(since: roll.token) {
-            let recentStart = max(now.addingTimeInterval(-RecentLibraryRoll.freshReach), span.start)
-            let inserted = changes.inserted.isEmpty ? [] : try Self.readRoll(
-                PHAsset.fetchAssets(withLocalIdentifiers: Array(changes.inserted), options: Self.rollOptions())
+            let listed = Self.milliseconds(since: started)
+            // What was taken lately has been read already; the rest came from a backup.
+            let older = changes.inserted.subtracting(read.roll.keys)
+            let inserted = older.isEmpty ? [] : try Self.readRoll(
+                PHAsset.fetchAssets(withLocalIdentifiers: Array(older), options: Self.rollOptions())
             )
-            let recent = try Self.readRoll(Self.fetch(in: DateInterval(start: recentStart, end: span.end)))
             roll.update(
                 from: span.start,
                 inserted: Dictionary(inserted.map { ($0.id, $0.entry) }) { $1 },
                 deleted: changes.deleted,
-                recent: Dictionary(recent.map { ($0.id, $0.entry) }) { $1 },
-                since: recentStart,
+                recent: read.roll,
+                since: read.start,
                 token: token
             )
             if !roll.isDueInFull(now: now) {
                 roll.save()
                 Self.log.info(
-                    "Library roll: \(roll.entries.count) kept, \(changes.inserted.count) added, \(recent.count) read, \(Self.milliseconds(since: started)) ms"
+                    "Library roll: \(roll.entries.count) kept, \(changes.inserted.count) added, changes listed in \(listed) ms, \(Self.milliseconds(since: started)) ms in all"
                 )
                 return PhotoOriginLedger(entries: roll.inOrder)
             }
             kept = roll
         }
 
-        var entries: [String: LibraryRollEntry] = [:]
-        // A month at a time, so PhotoKit's objects for one are gone before the next.
-        var end = span.end
-        while end > span.start {
-            let start = max(end.addingTimeInterval(-30 * 24 * 60 * 60), span.start)
-            try autoreleasepool {
-                for item in try Self.readRoll(Self.fetch(in: DateInterval(start: start, end: end))) {
-                    entries[item.id] = item.entry
-                }
-            }
-            end = start
+        // One question for all of it: on Roger's phone asking costs about ten seconds,
+        // whether the answer is five hundred photos or ten thousand.
+        var entries = read.roll
+        for item in try Self.readRoll(Self.fetch(in: DateInterval(start: span.start, end: max(read.start, span.start)))) {
+            entries[item.id] = item.entry
         }
+        let token = read.token
         let same = kept.map { $0.entries == entries ? ", same as kept" : ", kept \($0.entries.count) differed" } ?? ""
         Self.log.info(
             "Library roll: read \(entries.count) in full\(same, privacy: .public), \(Self.milliseconds(since: started)) ms"
@@ -166,35 +197,36 @@ actor PhotoLibraryService: PhotoAssetProviding {
             }
             // PhotoKit objects pile up across a library of hundreds of thousands otherwise.
             autoreleasepool {
-                guard asset.mediaType == .image || asset.mediaType == .video,
-                      let capturedAt = asset.creationDate, let addedAt = asset.addedDate
-                else { return }
-                let name = Self.originalFileName(of: asset)
-                let number = Self.rollNumber(fileName: name, capturedAt: capturedAt, addedAt: addedAt)
-                entries.append((
-                    asset.localIdentifier,
-                    LibraryRollEntry(
-                        capturedAt: capturedAt,
-                        addedAt: addedAt,
-                        number: number,
-                        // A camera never makes a PNG; a screenshot from an old phone may
-                        // have lost its mark on the way through a backup, but not its name.
-                        isScreenshot: asset.mediaSubtypes.contains(.photoScreenshot)
-                            || (number != nil && name?.lowercased().hasSuffix(".png") == true),
-                        // Only photos on the counter are compared by place.
-                        place: number == nil || asset.mediaType != .image ? nil : asset.location.map { location in
-                            PhotoPlace(
-                                latitude: location.coordinate.latitude,
-                                longitude: location.coordinate.longitude,
-                                accuracy: location.horizontalAccuracy > 0 ? location.horizontalAccuracy : nil
-                            )
-                        }
-                    )
-                ))
+                if let entry = Self.rollEntry(for: asset) { entries.append((asset.localIdentifier, entry)) }
             }
         }
         try Task.checkCancellation()
         return entries
+    }
+
+    private static func rollEntry(for asset: PHAsset) -> LibraryRollEntry? {
+        guard asset.mediaType == .image || asset.mediaType == .video,
+              let capturedAt = asset.creationDate, let addedAt = asset.addedDate
+        else { return nil }
+        let name = originalFileName(of: asset)
+        let number = rollNumber(fileName: name, capturedAt: capturedAt, addedAt: addedAt)
+        return LibraryRollEntry(
+            capturedAt: capturedAt,
+            addedAt: addedAt,
+            number: number,
+            // A camera never makes a PNG; a screenshot from an old phone may have lost its
+            // mark on the way through a backup, but not its name.
+            isScreenshot: asset.mediaSubtypes.contains(.photoScreenshot)
+                || (number != nil && name?.lowercased().hasSuffix(".png") == true),
+            // Only photos on the counter are compared by place.
+            place: number == nil || asset.mediaType != .image ? nil : asset.location.map { location in
+                PhotoPlace(
+                    latitude: location.coordinate.latitude,
+                    longitude: location.coordinate.longitude,
+                    accuracy: location.horizontalAccuracy > 0 ? location.horizontalAccuracy : nil
+                )
+            }
+        )
     }
 
     func cameraModels(for identifiers: [String]) async -> [String: String] {
@@ -341,31 +373,87 @@ actor PhotoLibraryService: PhotoAssetProviding {
             page.scannedCount += 1
             guard let capturedAt = asset.creationDate else { return }
             page.earliestScannedAt = min(page.earliestScannedAt ?? capturedAt, capturedAt)
-            // A screenshot shows a place; it wasn't taken there.
-            guard !asset.mediaSubtypes.contains(.photoScreenshot), let location = asset.location else { return }
-            let addedAt = asset.addedDate
-            page.assets.append(
-                PhotoAssetDescriptor(
-                    localIdentifier: asset.localIdentifier,
-                    capturedAt: capturedAt,
-                    latitude: location.coordinate.latitude,
-                    longitude: location.coordinate.longitude,
-                    horizontalAccuracy: location.horizontalAccuracy > 0 ? location.horizontalAccuracy : nil,
-                    isCameraCapture: PhotoCaptureClassifier.isCameraCapture(capturedAt: capturedAt, addedAt: addedAt),
-                    addedAt: addedAt,
-                    rollNumber: addedAt.flatMap { added in
-                        Self.rollNumber(
-                            fileName: Self.originalFileName(of: asset),
-                            capturedAt: capturedAt,
-                            addedAt: added
-                        )
-                    }
-                )
-            )
+            if let photo = Self.descriptor(for: asset) { page.assets.append(photo) }
         }
         page.assets.sort { $0.capturedAt < $1.capturedAt }
         return page
     }
+
+    /// Nil for an item that does not say where it was taken.
+    private static func descriptor(for asset: PHAsset) -> PhotoAssetDescriptor? {
+        // A screenshot shows a place; it wasn't taken there.
+        guard let capturedAt = asset.creationDate,
+              !asset.mediaSubtypes.contains(.photoScreenshot), let location = asset.location
+        else { return nil }
+        let addedAt = asset.addedDate
+        return PhotoAssetDescriptor(
+            localIdentifier: asset.localIdentifier,
+            capturedAt: capturedAt,
+            latitude: location.coordinate.latitude,
+            longitude: location.coordinate.longitude,
+            horizontalAccuracy: location.horizontalAccuracy > 0 ? location.horizontalAccuracy : nil,
+            isCameraCapture: PhotoCaptureClassifier.isCameraCapture(capturedAt: capturedAt, addedAt: addedAt),
+            addedAt: addedAt,
+            rollNumber: addedAt.flatMap { added in
+                rollNumber(fileName: originalFileName(of: asset), capturedAt: capturedAt, addedAt: added)
+            }
+        )
+    }
+
+    #if DEBUG
+    /// Times ways of asking PhotoKit for the same few days, once, into the log. A look took
+    /// ten seconds for 500 photos and hardly more for 10,000 (Dec 22, 2026).
+    func probeFetchesOnce(defaults: UserDefaults = .standard) {
+        let key = "moves.photoFetchProbe.1"
+        guard hasReadAccess, !defaults.bool(forKey: key) else { return }
+        defaults.set(true, forKey: key)
+        let since = Date.now.addingTimeInterval(-3 * 24 * 60 * 60) as NSDate
+        let images = PHAssetMediaType.image.rawValue, videos = PHAssetMediaType.video.rawValue
+        func time(_ name: String, _ ask: () -> PHFetchResult<PHAsset>) {
+            let started = ContinuousClock.now
+            let result = ask()
+            let count = result.count
+            let answered = Self.milliseconds(since: started)
+            var named = 0
+            result.enumerateObjects { asset, _, _ in
+                autoreleasepool { if Self.originalFileName(of: asset) != nil, asset.location != nil { named += 1 } }
+            }
+            Self.log.notice(
+                "Photo probe \(name, privacy: .public): \(count) items, answered in \(answered) ms, read in \(Self.milliseconds(since: started) - answered) ms, \(named) with name and place"
+            )
+        }
+        func options(_ change: (PHFetchOptions) -> Void) -> PHFetchOptions {
+            let options = Self.rollOptions()
+            options.sortDescriptors = [NSSortDescriptor(key: "creationDate", ascending: true)]
+            change(options)
+            return options
+        }
+        let bothTypes = NSPredicate(format: "creationDate >= %@ AND (mediaType == %d OR mediaType == %d)", since, images, videos)
+        time("as now") { PHAsset.fetchAssets(with: options { $0.predicate = bothTypes }) }
+        time("as now, again") { PHAsset.fetchAssets(with: options { $0.predicate = bothTypes }) }
+        time("date only") { PHAsset.fetchAssets(with: options { $0.predicate = NSPredicate(format: "creationDate >= %@", since) }) }
+        time("no names ahead") {
+            PHAsset.fetchAssets(with: options {
+                $0.predicate = bothTypes
+                if #available(iOS 27, *) { $0.prefetchAssetExtendedMetadata = false }
+            })
+        }
+        time("any source") {
+            PHAsset.fetchAssets(with: options { $0.predicate = bothTypes; $0.includeAssetSourceTypes = [] })
+        }
+        time("newest 600, no condition") {
+            PHAsset.fetchAssets(with: options {
+                $0.sortDescriptors = [NSSortDescriptor(key: "creationDate", ascending: false)]
+                $0.fetchLimit = 600
+            })
+        }
+        let started = ContinuousClock.now
+        if let token = RecentLibraryRoll.load()?.token {
+            let changes = Self.changes(since: token)
+            Self.log.notice("Photo probe changes: \(changes?.inserted.count ?? -1) added, \(Self.milliseconds(since: started)) ms")
+        }
+    }
+    #endif
 
     /// Loads a thumbnail or full-size still. Never writes back to the library.
     func image(
@@ -1052,7 +1140,11 @@ final class PhotoLibraryController: ObservableObject {
         let container = modelContainer
 
         do {
-            let found = try await service.geotaggedAssets(in: interval)
+            let read = try await service.recentPhotos(in: interval, now: now)
+            let found = read.photos
+            #if DEBUG
+            defer { if isCharging { Task(priority: .utility) { [service] in await service.probeFetchesOnce() } } }
+            #endif
             guard !found.isEmpty else {
                 defaults.set(now, forKey: PhotoLibrarySettings.lastAttachPassAtKey)
                 recordRecentLook(token: token, photosWaitingForFixes: false, weighed: [])
@@ -1070,7 +1162,7 @@ final class PhotoLibraryController: ObservableObject {
             // photo added when it was taken still counts.
             let service = service
             let ledger = try? await Task.detached(priority: .utility) {
-                try await service.recentOriginLedger(around: interval)
+                try await service.recentOriginLedger(around: interval, with: read, now: now)
             }.value
             let assets = found.map { $0.resolved(with: ledger) }
 

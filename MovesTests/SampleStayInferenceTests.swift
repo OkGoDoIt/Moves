@@ -1289,8 +1289,23 @@ final class SampleStayReconciliationTests: XCTestCase {
     /// from the walk's dense fixes, the stop was trimmed to two minutes on the street and
     /// dissolved, and one trip ran from the first stop to the next (Da Lat, Nov 27).
     func testLateVisitThatClaimsTheWalkThereKeepsTheStop() async throws {
+        try await checkLateVisitThatClaimsTheWalkThere(start: Date().addingTimeInterval(-6 * 60 * 60))
+    }
+
+    /// The same evening with midnight during the walk: the stop is trimmed from one day
+    /// into the next, and stayed on the day before until another rebuild moved it. The
+    /// test above failed only in the hours when its stops fell around midnight there.
+    func testAStopTrimmedPastMidnightMovesToItsNewDayAtOnce() async throws {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = try XCTUnwrap(PlaceTimeZone.timeZone(at: CLLocationCoordinate2D(latitude: 10.76, longitude: 106.70)))
+        // Last midnight there that leaves room for the hours after it.
+        let midnight = calendar.startOfDay(for: Date().addingTimeInterval(-4 * 60 * 60))
+        // Parked 66 minutes in, back from the walk 15 minutes later.
+        try await checkLateVisitThatClaimsTheWalkThere(start: midnight.addingTimeInterval(-74 * 60))
+    }
+
+    private func checkLateVisitThatClaimsTheWalkThere(start: Date) async throws {
         let rebuild = try makeRebuild(mode: .automotive, steps: 0)
-        let start = Date().addingTimeInterval(-6 * 60 * 60)
         let home = CLLocationCoordinate2D(latitude: 10.76, longitude: 106.70)
         let parked = offset(home, north: 1_500, east: 0)
         let next = offset(parked, north: 0, east: 1_500)
@@ -1323,6 +1338,10 @@ final class SampleStayReconciliationTests: XCTestCase {
         XCTAssertEqual(try XCTUnwrap(stop.departureDate).timeIntervalSince(setOff), 0, accuracy: 60)
         XCTAssertEqual(try rebuild.places().count, 3)
         XCTAssertEqual(try rebuild.moves().count, 2)
+        for place in try rebuild.places() {
+            let zone = try XCTUnwrap(PlaceTimeZone.timeZone(at: place.coordinate))
+            XCTAssertEqual(place.dayTimeline?.dayKey, DayTimeline.makeDayKey(for: place.arrivalDate, in: zone), "Filed on the day it began")
+        }
         try rebuild.assertInvariants()
         try await rebuild.assertSettled()
     }

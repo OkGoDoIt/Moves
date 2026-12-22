@@ -438,12 +438,23 @@ enum PhotoTrailFilter {
     }
 }
 
+/// What one look asked PhotoKit for.
+struct RecentPhotoRead: Sendable {
+    /// Photos with a place, oldest first.
+    var photos: [PhotoAssetDescriptor]
+    /// Everything taken since `start`, for the ledger.
+    var roll: [String: LibraryRollEntry]
+    var start: Date
+    /// The library's change token from just before it was asked.
+    var token: Data?
+}
+
 /// The weeks of library that say whose a new photo is, kept from one look to the next.
 ///
-/// Reading them took 15 to 22 seconds and 2.6 GB each time (Dec 2026), nearly all of it for
-/// photos that had not changed since the look before. PhotoKit can list what was added and
-/// removed since then, so a look reads those and the last few days, and the whole span again
-/// only once a week.
+/// PhotoKit can list what was added and removed since the look before, so a look that has
+/// read the last few days needs no second question about the weeks around them, except
+/// once a week. A question takes about ten seconds on a library of 381,000, however much it
+/// covers (Dec 2026).
 struct RecentLibraryRoll: Codable, Equatable, Sendable {
     /// Read afresh each time: a new photo's details can settle a while after it was added.
     static let freshReach: TimeInterval = 7 * 24 * 60 * 60

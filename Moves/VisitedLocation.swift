@@ -3016,6 +3016,13 @@ final class SwiftDataTimelineRepository: TimelineRepository {
             // stops dissolved, and nothing left overlapping.
             guard try settleStopBoundaries(&places, evidence: evidence) else { break }
         }
+        // Joining, trimming, and separating stops can move a start past midnight. Left to
+        // the next pass, which only looks at stops it matches, the stop stayed on the day
+        // before, for good when there was no next pass.
+        for place in places where isAutomaticStop(place) && place.dayTimeline != nil {
+            let day = try timeline(for: place.arrivalDate, at: place.coordinate)
+            if place.dayTimeline?.persistentModelID != day.persistentModelID { place.dayTimeline = day }
+        }
 
         try deleteInconsistentAutomaticMoves(among: places, from: windowStart, through: now)
         try deleteConflictingAutomaticMoves(among: places, from: windowStart, through: now)
