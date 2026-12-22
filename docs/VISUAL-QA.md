@@ -157,3 +157,22 @@ Not inspected: a small phone, landscape, and dark appearance. Before:
 `before-settings-top-build105.png`; after: `after-settings-top.png`,
 `after-settings-bottom.png`, `after-settings-largest-text.png`, under
 `docs/qa/2026-12-10-settings-list/`.
+
+## December 22 record: photos as a collage (build 113)
+
+A stay's photos and a trip's photos are one rounded collage instead of a row of
+thumbnails that spilled over the text. Inspected on iPhone 17 (iOS 27.0) with a two-day
+test store and 78 of Apple's sample pictures, 63 of them in six bursts at one stay:
+
+| Flow | Observed result |
+|---|---|
+| Stays with 1, 2, 3, 4, 5, and 63 photos | Every block 96 pt high, clear of the text and the chevron. The 63-photo stay shows five different scenes. |
+| Two favorites in the 63 | A favorite leads; no heart is drawn. |
+| +58, gallery, a photo, swipe, close | Gallery grouped by time, by day on a trip; the photo zooms open and swipes to the next. |
+| Open in Photos, with Photos closed | Photos opens on a search for "December 22 2026", the day in Sydney, with a link back to Moves. |
+| Trip page and trips list | Collage 150 pt high across the card; the list's cover stays in its square. |
+| Dark, accessibility Large text, landscape | Nothing overlaps; the large tile narrows where the column is narrow. |
+
+Not inspected: a small phone, and what the Photos search finds, since the simulator never
+finished indexing its library. Seen and left alone: started in landscape, the timeline
+showed the previous day's rows under today's heading until the phone was turned.

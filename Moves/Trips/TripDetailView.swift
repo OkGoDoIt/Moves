@@ -18,7 +18,8 @@ struct TripDetailView: View {
 
     @State private var loader = MapWindowLoader()
     @State private var camera: MapCameraPosition = .automatic
-    @State private var photos: [PhotoAttachment] = []
+    @AppStorage(PhotoLibrarySettings.showOnVisitsKey) private var showsPhotos = true
+    @State private var photos: [PhotoItem] = []
     @State private var daySections: [TripDaySection] = []
     @State private var isConfirmingDelete = false
     @State private var notesDraft = ""
@@ -117,10 +118,18 @@ struct TripDetailView: View {
                 Text(TripRangeStats.dateSpanTitle(for: trip.interval, calendar: calendar))
             }
 
-            Section {
-                PhotoAttachmentRangeStrip(attachments: photos)
-            } header: {
-                Text(String(localized: "Photos"))
+            if showsPhotos, PhotoLibraryService.shared.hasReadAccess {
+                Section {
+                    if photos.isEmpty {
+                        Text(String(localized: "No photos in this range"))
+                            .font(.system(.subheadline, design: .rounded))
+                            .foregroundStyle(.secondary)
+                    } else {
+                        PhotoCollage(photos: photos, title: trip.name, height: 150)
+                    }
+                } header: {
+                    Text(String(localized: "Photos"))
+                }
             }
 
             ForEach(daySections) { section in
@@ -213,7 +222,7 @@ struct TripDetailView: View {
         fillDraftsIfNeeded(from: trip)
         // Road matching can take a while, so everything that doesn't need it goes first.
         let interval = trip.interval
-        photos = (try? TripRangeStats.photos(in: interval, context: modelContext)) ?? []
+        photos = PhotoItem.items(from: (try? TripRangeStats.photos(in: interval, context: modelContext)) ?? [])
         // Only the trip's own days, with a day either side for days filed east or west of
         // the phone; the page used to hold a `@Query` of every day in the history.
         let from = interval.start.addingTimeInterval(-2 * 86_400)

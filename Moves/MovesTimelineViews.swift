@@ -1906,7 +1906,7 @@ private struct StorylineRowBody: View {
             }
 
             if case .place(let place) = entry, !place.appearsAsShortStop {
-                VisitPhotoThumbnailStrip(attachments: place.photoAttachments)
+                VisitPhotos(place: place)
             }
         }
         .padding(.leading, 8)

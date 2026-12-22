@@ -139,7 +139,8 @@ private struct TripListRow: View {
             RoundedRectangle(cornerRadius: 10, style: .continuous)
                 .fill(MovesPalette.place.opacity(0.14))
             if let identifier = summary.coverAssetLocalIdentifier {
-                PhotoAssetThumbnail(identifier: identifier, cornerRadius: 10)
+                PhotoTile(id: identifier, size: CGSize(width: 44, height: 44))
+                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
             } else {
                 Image(systemName: "suitcase.fill")
                     .font(.system(size: 16, weight: .semibold))
