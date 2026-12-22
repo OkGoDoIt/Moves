@@ -118,7 +118,7 @@ struct InsightsTabView: View {
             openTripsListIfRequested()
             openYearReviewIfRequested()
         }
-        .onReceive(timelineChanges) { _ in
+        .onReceive(Self.timelineChanges) { _ in
             if scenePhase == .background {
                 needsReloadOnReturn = true
             } else {
@@ -580,17 +580,17 @@ struct InsightsTabView: View {
 
     /// A save on any context that touched trips, stops, or days, read after it committed.
     /// Readers start from a fresh context, so they never depend on the main context's merge.
-    private var timelineChanges: AnyPublisher<Notification, Never> {
+    private static let timelineChanges: AnyPublisher<Notification, Never> =
         NotificationCenter.default.publisher(for: ModelContext.didSave)
             .filter(TimelineSaveFilter.touchesTimeline)
-            .merge(with: NotificationCenter.default.publisher(for: .NSPersistentStoreRemoteChange))
+            .merge(with: ICloudSyncSchedule.arrivals)
             .merge(with: NotificationCenter.default.publisher(for: .NSUndoManagerDidUndoChange))
             // The first save shows at once; after it, at most one reload every few seconds.
             // The place-name backfill saves after every lookup for as long as it runs, and
             // each reload rereads the whole history.
             .throttle(for: .seconds(4), scheduler: DispatchQueue.main, latest: true)
+            .share()
             .eraseToAnyPublisher()
-    }
 
     private var isAllPeriod: Bool {
         if case .all = store.period { return true }

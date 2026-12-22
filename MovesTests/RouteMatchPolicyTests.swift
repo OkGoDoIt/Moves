@@ -550,7 +550,9 @@ actor FakeDirectionsProvider: DirectionsProvider {
         transportType: MKDirectionsTransportType,
         requestsAlternateRoutes: Bool
     ) async throws -> [[CLLocationCoordinate2D]] {
-        requestCount += 1
+        // The app hosting the tests shows demo days, and its map asks through this provider
+        // too. Every trip in these tests is in Berlin; no demo day is.
+        if (52...53).contains(start.latitude), (13...14).contains(start.longitude) { requestCount += 1 }
 
         switch style {
         case .close:

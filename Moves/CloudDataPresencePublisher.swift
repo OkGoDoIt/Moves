@@ -116,6 +116,17 @@ enum ICloudSyncSchedule {
         return shouldMirror(conditions, now: now)
     }
 
+    /// Changes that came into the store from iCloud, on the main queue. The store posts this
+    /// notice for the app's own saves too, a batch of fixes included, and `didSave` already
+    /// tells screens about those; so a process that does not mirror passes none on.
+    @MainActor
+    static let arrivals: AnyPublisher<Notification, Never> =
+        NotificationCenter.default.publisher(for: .NSPersistentStoreRemoteChange)
+            .receive(on: DispatchQueue.main)
+            .filter { _ in MainActor.assumeIsolated { MovesApp.privateMirrorIsActive == true } }
+            .share()
+            .eraseToAnyPublisher()
+
     static func isCharging(_ state: UIDevice.BatteryState) -> Bool {
         switch state {
         case .charging, .full: return true

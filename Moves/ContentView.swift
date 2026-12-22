@@ -674,23 +674,27 @@ struct ContentView: View {
     /// Saves of days, stays, and trips, iCloud changes, and new fixes. The first shows at
     /// once; after it, at most one refresh every two seconds, however fast fixes, the stay
     /// rebuild, and the name backfill save.
-    private var historyChanges: AnyPublisher<Notification, Never> {
+    ///
+    /// Shared, like every rate-limited publisher a view listens to. One built in `body` is
+    /// replaced on each redraw: its limit starts over, and the last change it was still
+    /// holding is lost.
+    static let historyChanges: AnyPublisher<Notification, Never> =
         NotificationCenter.default.publisher(for: ModelContext.didSave)
             .filter(TimelineSaveFilter.touchesTimeline)
-            .merge(with: NotificationCenter.default.publisher(for: .NSPersistentStoreRemoteChange))
+            .merge(with: ICloudSyncSchedule.arrivals)
             .merge(with: NotificationCenter.default.publisher(for: .movesLocationSamplesDidChange))
             .throttle(for: .seconds(2), scheduler: DispatchQueue.main, latest: true)
+            .share()
             .eraseToAnyPublisher()
-    }
 
     /// Spotlight reads every stay, so it follows place saves at most every half minute.
-    private var spotlightChanges: AnyPublisher<Notification, Never> {
+    private static let spotlightChanges: AnyPublisher<Notification, Never> =
         NotificationCenter.default.publisher(for: ModelContext.didSave)
             .filter(PlaceSaveFilter.touchesPlaces)
-            .merge(with: NotificationCenter.default.publisher(for: .NSPersistentStoreRemoteChange))
+            .merge(with: ICloudSyncSchedule.arrivals)
             .throttle(for: .seconds(30), scheduler: DispatchQueue.main, latest: true)
+            .share()
             .eraseToAnyPublisher()
-    }
 
     private var observedTimeline: some View {
         timelineNavigation
@@ -722,7 +726,7 @@ struct ContentView: View {
         }
         // Every save, iCloud change, and new fix lands here, so today's counts need no
         // observers of their own to refresh the widgets.
-        .onReceive(historyChanges) { _ in
+        .onReceive(Self.historyChanges) { _ in
                 // Away from the screen nobody reads the day index, the widgets follow the
                 // stay rebuild, and returning refreshes all three. Doing them on every save
                 // of a trip's fixes reloaded the widgets twice a minute all the way there.
@@ -741,7 +745,7 @@ struct ContentView: View {
         } action: { height in
             screenHeight = height
         }
-        .onReceive(spotlightChanges) { _ in refreshSpotlightIndex() }
+        .onReceive(Self.spotlightChanges) { _ in refreshSpotlightIndex() }
         .onDisappear { spotlightRefreshTask?.cancel() }
         .task(id: selectedDay?.id) { await openScreenshotMoveIfNeeded() }
         .onChange(of: scenePhase) { _, newPhase in
@@ -974,7 +978,6 @@ struct ContentView: View {
                 // The whole history is read and compared off the main actor; an unchanged
                 // index costs the main thread nothing.
                 try await importWorkerValue(Task.detached(priority: .utility) {
-                    let context = ModelContext(container)
                     var entities: [VisitedPlaceEntity] = []
                     var query = FetchDescriptor<VisitPlace>.live(sortBy: [SortDescriptor(\.arrivalDate)])
                     query.fetchLimit = 500
@@ -985,9 +988,13 @@ struct ContentView: View {
                         try Task.checkCancellation()
                         query.fetchOffset = offset
                         let count = try autoreleasepool {
-                            let page = try context.fetch(query)
-                            entities.append(contentsOf: page.map(VisitedPlaceEntity.init))
-                            return page.count
+                            // A context of its own, or every stay read so far stays in memory.
+                            let context = ModelContext(container)
+                            return try withExtendedLifetime(context) {
+                                let page = try context.fetch(query)
+                                entities.append(contentsOf: page.map(VisitedPlaceEntity.init))
+                                return page.count
+                            }
                         }
                         if count < 500 { break }
                         offset += count

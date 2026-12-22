@@ -77,7 +77,7 @@ struct PlacesTabView: View {
             rebuild()
             openRequestedPlace()
         }
-        .onReceive(placeChanges) { _ in
+        .onReceive(Self.placeChanges) { _ in
             if scenePhase == .background {
                 needsRebuildOnReturn = true
             } else {
@@ -109,14 +109,14 @@ struct PlacesTabView: View {
     /// A save that touched places or stays, on any context, read after it committed. The
     /// first one shows at once (a rename coming back from a place page); after it, the
     /// stay rebuild and the name backfill reload the tab at most every few seconds.
-    private var placeChanges: AnyPublisher<Notification, Never> {
+    private static let placeChanges: AnyPublisher<Notification, Never> =
         NotificationCenter.default.publisher(for: ModelContext.didSave)
             .filter(PlaceSaveFilter.touchesPlaces)
-            .merge(with: NotificationCenter.default.publisher(for: .NSPersistentStoreRemoteChange))
+            .merge(with: ICloudSyncSchedule.arrivals)
             .merge(with: NotificationCenter.default.publisher(for: .NSUndoManagerDidUndoChange))
             .throttle(for: .seconds(3), scheduler: DispatchQueue.main, latest: true)
+            .share()
             .eraseToAnyPublisher()
-    }
 
     private var sortMenu: some View {
         Menu {

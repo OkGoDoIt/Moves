@@ -205,7 +205,21 @@ What that record showed on Roger's phone (Dec 2026, builds 93–103):
   off the charger there is at most one an hour (`PhotoRecentPassGate`); opening Moves or
   plugging in looks sooner. Any change to the library asks for a look, a screenshot too, so
   a look reads the last days first and stops there when they hold no photo the last full
-  look did not weigh (105 of 235 looks in December).
+  look did not weigh (105 of 235 looks in December). When it does go on, the weeks of
+  library around them are kept from look to look (`RecentLibraryRoll`) and brought up to
+  date from PhotoKit's list of changes. Once a week they are read in full, and the log says
+  whether what was kept matched ("same as kept").
+- Place names and addresses (`PlaceGeocodeBackfill`) are looked up newest first. Off the
+  charger only the last two weeks are; the thousands of older spots photo history left are
+  for the charger and the overnight task, which up to build 112 skipped addresses. Work
+  that runs for minutes plans on a context it lets go of first: this one held all 24,000
+  stays, 100 MB, at every opening.
+- A throttled or debounced publisher a view listens to is a `static let` with `.share()`.
+  Built in `body`, it is replaced on each redraw: its limit starts over (the Spotlight read
+  of every stay was not held to its half minute) and the change it was holding is lost
+  (today's page stayed on "Nothing recorded yet", the header on old totals). Listen to
+  `ICloudSyncSchedule.arrivals`, not `NSPersistentStoreRemoteChange`, which the store also
+  posts for the app's own saves.
 - The timeline tables had no indexes up to build 111 (194,000 fixes, 146,000 photos), so
   storing one fix read the whole table twice, on the main thread: 255 photo fixes took 28
   seconds on the phone. SwiftData applies `#Index` only when it creates or migrates a store,

@@ -328,12 +328,22 @@ enum PlaceGeocodeBackfill {
         guard !ProcessInfo.processInfo.isLowPowerModeEnabled,
               await MainActor.run(body: { UIApplication.shared.applicationState == .active })
         else { return }
+        let isCharging = await MainActor.run {
+            UIDevice.current.isBatteryMonitoringEnabled = true
+            return [.charging, .full].contains(UIDevice.current.batteryState)
+        }
+        let since = isCharging ? Date.distantPast : Date.now.addingTimeInterval(-batteryReach)
         await lock.run {
-            _ = await fillMissingNames(in: container, geocoder: geocoder, searcher: searcher)
+            _ = await fillMissingNames(in: container, geocoder: geocoder, searcher: searcher, since: since)
             guard !Task.isCancelled else { return }
-            await run(in: container, geocoder: geocoder)
+            await run(in: container, geocoder: geocoder, since: since)
         }
     }
+
+    /// Off the charger only stays this recent are looked up. Photo history left thousands
+    /// of older spots without an address, hours of requests with the screen on; those are
+    /// for the charger, and mostly for the overnight task.
+    static let batteryReach: TimeInterval = 14 * 24 * 60 * 60
 
     /// Ends the trickle when the app leaves the screen. Capture keeps the app running in
     /// the background, and a name a second for hours there is battery spent unseen; the
@@ -349,25 +359,32 @@ enum PlaceGeocodeBackfill {
         geocoder: any PlaceReverseGeocoding = MapKitPlaceReverseGeocoder(),
         searcher: (any LocalPlaceSearching)? = nil,
         cache: PlaceGeocodeCellCache? = nil,
+        since: Date = .distantPast,
         limit: Int = Int.max,
         busyWait: Duration = PlaceGeocodeBackfill.busyWait
     ) async -> Int {
         guard !ProcessInfo.processInfo.isLowPowerModeEnabled else { return 0 }
-        let context = ModelContext(container)
-        context.autosaveEnabled = false
         var cache = cache ?? PlaceGeocodeCellCache.load()
         var answers = PendingGeocodeAnswers()
         var completed = 0
 
         do {
-            // Stays at a spot that already has a name take it before anything is geocoded.
-            if try reuseNearbyLabels(in: context) > 0 {
-                try context.save()
+            let work = try plan(in: container) { context in
+                // Stays at a spot that already has a name take it before anything is geocoded.
+                if try reuseNearbyLabels(in: context, since: since) > 0 {
+                    try context.save()
+                }
+                return try pendingNameWork(in: context, since: since)
             }
             // Each cell is visited once per run. A cell the geocoder had nothing for stays
             // cached as empty and is not asked again, so the trickle cannot spin.
             var requested = 0
-            for next in try pendingNameWork(in: context) {
+            defer {
+                if requested > 0 {
+                    log.notice("Place names: asked about \(requested) of \(work.count) spots")
+                }
+            }
+            for next in work {
                 guard completed < limit, !Task.isCancelled, !ProcessInfo.processInfo.isLowPowerModeEnabled else { break }
                 var region: PlaceGeocodeRegion
                 if let cached = cache.regions[next.cellKey] {
@@ -419,12 +436,11 @@ enum PlaceGeocodeBackfill {
         in container: ModelContainer,
         geocoder: any PlaceReverseGeocoding = MapKitPlaceReverseGeocoder(),
         cache: PlaceGeocodeCellCache? = nil,
+        since: Date = .distantPast,
         limit: Int = Int.max,
         busyWait: Duration = PlaceGeocodeBackfill.busyWait
     ) async -> Int {
         guard !ProcessInfo.processInfo.isLowPowerModeEnabled else { return 0 }
-        let context = ModelContext(container)
-        context.autosaveEnabled = false
         var cache = cache ?? PlaceGeocodeCellCache.load()
         var answers = PendingGeocodeAnswers()
         var completed = 0
@@ -433,7 +449,7 @@ enum PlaceGeocodeBackfill {
             // One pass over the cells: a cell whose answer has no city would otherwise be
             // picked again forever.
             var requested = 0
-            for next in try pendingWork(in: context) {
+            for next in try plan(in: container, { try pendingWork(in: $0, since: since) }) {
                 guard completed < limit, !Task.isCancelled, !ProcessInfo.processInfo.isLowPowerModeEnabled else { break }
                 let region: PlaceGeocodeRegion
                 if let cached = cache.regions[next.cellKey] {
@@ -472,6 +488,19 @@ enum PlaceGeocodeBackfill {
             log.error("Geocode backfill could not save: \(error.localizedDescription, privacy: .public)")
         }
         return completed
+    }
+
+    /// Works out what to look up on a context that is gone, with every row it read, before
+    /// the lookups begin. They take minutes to hours.
+    private static func plan(
+        in container: ModelContainer,
+        _ work: (ModelContext) throws -> [PlaceGeocodeWorkItem]
+    ) throws -> [PlaceGeocodeWorkItem] {
+        try autoreleasepool {
+            let context = ModelContext(container)
+            context.autosaveEnabled = false
+            return try withExtendedLifetime(context) { try work(context) }
+        }
     }
 
     /// Why a lookup failed in a way the next run can get past on its own.
@@ -529,58 +558,62 @@ enum PlaceGeocodeBackfill {
         }
     }
 
-    /// Visits and learned places still missing country or city, grouped by cache cell.
-    static func pendingWork(in context: ModelContext) throws -> [PlaceGeocodeWorkItem] {
-        let visits = try context.fetch(FetchDescriptor<VisitPlace>.live())
-        let places = try context.fetch(FetchDescriptor<KnownPlace>())
-        var items: [String: PlaceGeocodeWorkItem] = [:]
-
-        func enqueue(coordinate: CLLocationCoordinate2D, needsFill: Bool) {
-            guard needsFill, CLLocationCoordinate2DIsValid(coordinate) else { return }
-            let key = PlaceGeocodeCellCache.cellKey(for: coordinate)
-            if items[key] == nil {
-                items[key] = PlaceGeocodeWorkItem(cellKey: key, coordinate: coordinate)
-            }
+    /// Visits and learned places still missing country or city, grouped by cache cell:
+    /// learned places first, then the newest stays.
+    static func pendingWork(in context: ModelContext, since: Date = .distantPast) throws -> [PlaceGeocodeWorkItem] {
+        var queue = WorkQueue(key: PlaceGeocodeCellCache.cellKey)
+        for place in try context.fetch(FetchDescriptor<KnownPlace>())
+        where place.countryCode == nil || place.locality == nil {
+            queue.add(place.coordinate)
         }
-
-        for visit in visits {
-            enqueue(
-                coordinate: visit.coordinate,
-                needsFill: visit.countryCode == nil || visit.locality == nil
-            )
-        }
-        for place in places {
-            enqueue(
-                coordinate: place.coordinate,
-                needsFill: place.countryCode == nil || place.locality == nil
-            )
-        }
-
-        return items.values.sorted { $0.cellKey < $1.cellKey }
+        // Asked of the database: reading every stay to find the few that lack something
+        // held 24,000 of them, 100 MB, for as long as the lookups ran.
+        let visits = try context.fetch(FetchDescriptor<VisitPlace>(
+            predicate: #Predicate {
+                ($0.countryCode == nil || $0.locality == nil) && $0.arrivalDate >= since && $0.dayTimeline != nil
+            },
+            sortBy: [SortDescriptor(\.arrivalDate, order: .reverse)]
+        ))
+        for visit in visits { queue.add(visit.coordinate) }
+        return queue.items
     }
 
     /// Unassigned visits still missing a POI or street name, and any visit or learned place
-    /// still missing its street address, grouped by ~100 m cells.
-    static func pendingNameWork(in context: ModelContext) throws -> [PlaceGeocodeWorkItem] {
-        let visits = try context.fetch(FetchDescriptor<VisitPlace>.live())
-        let places = try context.fetch(FetchDescriptor<KnownPlace>())
-        var items: [String: PlaceGeocodeWorkItem] = [:]
-        func enqueue(_ coordinate: CLLocationCoordinate2D) {
+    /// still missing its street address, grouped by ~100 m cells: learned places first,
+    /// then the newest stays.
+    static func pendingNameWork(in context: ModelContext, since: Date = .distantPast) throws -> [PlaceGeocodeWorkItem] {
+        var queue = WorkQueue(key: PlaceGeocodeCellCache.nameCellKey)
+        for place in try context.fetch(FetchDescriptor<KnownPlace>()) where place.formattedAddress == nil {
+            queue.add(place.coordinate)
+        }
+        // A stay with a street has a name to show, so only these can lack one.
+        let visits = try context.fetch(FetchDescriptor<VisitPlace>(
+            predicate: #Predicate {
+                ($0.formattedAddress == nil || $0.thoroughfare == nil) && $0.arrivalDate >= since && $0.dayTimeline != nil
+            },
+            sortBy: [SortDescriptor(\.arrivalDate, order: .reverse)]
+        ))
+        for visit in visits
+        where visit.formattedAddress == nil || (visit.knownPlace == nil && visit.needsPlaceNameGeocode) {
+            queue.add(visit.coordinate)
+        }
+        return queue.items
+    }
+
+    /// One item per cell, in the order the cells were first asked for.
+    private struct WorkQueue {
+        let key: (CLLocationCoordinate2D) -> String
+        private(set) var items: [PlaceGeocodeWorkItem] = []
+        private var seen = Set<String>()
+
+        init(key: @escaping (CLLocationCoordinate2D) -> String) { self.key = key }
+
+        mutating func add(_ coordinate: CLLocationCoordinate2D) {
             guard CLLocationCoordinate2DIsValid(coordinate) else { return }
-            let key = PlaceGeocodeCellCache.nameCellKey(for: coordinate)
-            if items[key] == nil {
-                items[key] = PlaceGeocodeWorkItem(cellKey: key, coordinate: coordinate)
-            }
+            let cellKey = key(coordinate)
+            guard seen.insert(cellKey).inserted else { return }
+            items.append(PlaceGeocodeWorkItem(cellKey: cellKey, coordinate: coordinate))
         }
-        for visit in visits {
-            let needsName = visit.knownPlace == nil && visit.needsPlaceNameGeocode
-            guard needsName || visit.formattedAddress == nil else { continue }
-            enqueue(visit.coordinate)
-        }
-        for place in places where place.formattedAddress == nil {
-            enqueue(place.coordinate)
-        }
-        return items.values.sorted { $0.cellKey < $1.cellKey }
     }
 
     /// Writes street / POI fields onto visits in a ~100 m cell, and the street address
@@ -625,16 +658,43 @@ enum PlaceGeocodeBackfill {
         return inBox.filter { $0.dayTimeline != nil }
     }
 
+    /// Unassigned stays around `needing`: read by box while there are few, all of them
+    /// when there are many.
+    private static func staysThatCanLendAName(to needing: [VisitPlace], in context: ModelContext) throws -> [VisitPlace] {
+        let unassignedSource = PlaceAssignmentSource.none.rawValue
+        guard needing.count <= 40 else {
+            return try context.fetch(FetchDescriptor<VisitPlace>(predicate: #Predicate {
+                $0.knownPlace == nil && $0.assignmentSourceRaw == unassignedSource && $0.dayTimeline != nil
+            }))
+        }
+        // A little more than the reach, in degrees; what is really near is decided later.
+        let reach = PlaceLearningEngine.sameSpotMaximumDistance / 100_000
+        var found: [UUID: VisitPlace] = [:]
+        for visit in needing {
+            let minLatitude = visit.latitude - reach, maxLatitude = visit.latitude + reach
+            let wide = min(reach / max(cos(visit.latitude * .pi / 180), 0.01), 360)
+            let minLongitude = visit.longitude - wide, maxLongitude = visit.longitude + wide
+            for neighbor in try context.fetch(FetchDescriptor<VisitPlace>(predicate: #Predicate {
+                $0.latitude >= minLatitude && $0.latitude <= maxLatitude
+                    && $0.longitude >= minLongitude && $0.longitude <= maxLongitude
+            })) where neighbor.dayTimeline != nil && neighbor.knownPlace == nil && neighbor.assignmentSource == .none {
+                found[neighbor.id] = neighbor
+            }
+        }
+        return found.values.sorted { ($0.arrivalDate, $0.id.uuidString) < ($1.arrivalDate, $1.id.uuidString) }
+    }
+
     /// Gives unnamed, unassigned stays the label earlier stays at the same spot carry,
     /// so they need no geocode of their own.
     @discardableResult
-    static func reuseNearbyLabels(in context: ModelContext) throws -> Int {
-        let unassigned = try context.fetch(FetchDescriptor<VisitPlace>.live()).filter { visit in
-            visit.knownPlace == nil && visit.assignmentSource == .none
-        }
-        let needing = unassigned.filter(\.needsPlaceNameGeocode)
+    static func reuseNearbyLabels(in context: ModelContext, since: Date = .distantPast) throws -> Int {
+        let unassignedSource = PlaceAssignmentSource.none.rawValue
+        let needing = try context.fetch(FetchDescriptor<VisitPlace>(predicate: #Predicate {
+            $0.thoroughfare == nil && $0.knownPlace == nil && $0.assignmentSourceRaw == unassignedSource
+                && $0.arrivalDate >= since && $0.dayTimeline != nil
+        })).filter(\.needsPlaceNameGeocode)
         guard !needing.isEmpty else { return 0 }
-        let labeled = unassigned.compactMap { visit -> PlaceLearningEngine.StaySnapshot? in
+        let labeled = try staysThatCanLendAName(to: needing, in: context).compactMap { visit -> PlaceLearningEngine.StaySnapshot? in
             guard PlaceDisplayNamer.meaningful(visit.userLabel) == nil,
                   let label = PlaceDisplayNamer.meaningful(visit.autoLabel)
             else { return nil }
@@ -804,7 +864,10 @@ enum PlaceGeocodeBackfill {
             do {
                 let container = try await MainActor.run { try MovesApp.sharedContainer() }
                 await TimelineSchemaUpgrader.waitUntilFinished()
-                _ = await run(in: container)
+                await run(in: container)
+                if !Task.isCancelled {
+                    await fillMissingNames(in: container, searcher: MapKitLocalPlaceSearcher())
+                }
                 task.setTaskCompleted(success: !Task.isCancelled)
             } catch {
                 task.setTaskCompleted(success: false)

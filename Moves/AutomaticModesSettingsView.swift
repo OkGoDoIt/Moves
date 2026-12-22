@@ -1,3 +1,4 @@
+import Combine
 import SwiftData
 import SwiftUI
 
@@ -103,11 +104,18 @@ struct AutomaticModesSettingsView: View {
             message = nil
             refresh()
         }
-        .onReceive(NotificationCenter.default.publisher(for: ModelContext.didSave)
-            .debounce(for: .milliseconds(250), scheduler: DispatchQueue.main)) { _ in
-                if !isWorking { refresh() }
-            }
+        .onReceive(Self.storeChanges) { _ in
+            if !isWorking { refresh() }
+        }
     }
+
+    /// Shared, because one built in `body` is replaced on every redraw and loses a save it
+    /// was still holding.
+    private static let storeChanges: AnyPublisher<Notification, Never> =
+        NotificationCenter.default.publisher(for: ModelContext.didSave)
+            .debounce(for: .milliseconds(250), scheduler: DispatchQueue.main)
+            .share()
+            .eraseToAnyPublisher()
 
     private var historyHeading: String {
         if candidateCounts.count == 1, let mode = candidateCounts.keys.first {

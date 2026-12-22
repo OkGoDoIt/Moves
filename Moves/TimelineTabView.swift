@@ -121,6 +121,9 @@ struct DayHeaderView: View {
     let onNewer: () -> Void
     let onJumpToDate: () -> Void
     @EnvironmentObject private var health: HealthSummaryStore
+    /// A trip whose length changed on another context (the rebuild, a matched route) does
+    /// not redraw this view by itself, and the totals stayed at the day's first figure.
+    @State private var savesSeen = 0
 
     private var isToday: Bool {
         Calendar.autoupdatingCurrent.isDateInToday(day.dayStart)
@@ -154,6 +157,7 @@ struct DayHeaderView: View {
     }
 
     var body: some View {
+        let _ = savesSeen
         HStack(spacing: 10) {
             Button(action: onOlder) {
                 Image(systemName: "chevron.left")
@@ -211,6 +215,7 @@ struct DayHeaderView: View {
             .disabled(!canGoNewer)
             .accessibilityLabel(String(localized: "Next day"))
         }
+        .onReceive(ContentView.historyChanges) { _ in savesSeen += 1 }
     }
 
     private func statsLine(_ text: String) -> some View {

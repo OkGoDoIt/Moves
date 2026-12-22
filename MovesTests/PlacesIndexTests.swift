@@ -711,6 +711,89 @@ final class PlacesIndexTests: XCTestCase {
         XCTAssertEqual(reloaded.first?.locality, "Ho Chi Minh City")
     }
 
+    /// Every opening read all 24,000 stays to find the ones without an address, held them
+    /// while it asked, and asked in map order, so yesterday's café waited behind years of
+    /// photo stops.
+    func testNameWorkIsNewestFirstAndOnlyWhatIsMissing() throws {
+        let schema = Schema(MovesTimelineSchema.models)
+        let container = try ModelContainer(
+            for: schema,
+            configurations: ModelConfiguration(schema: schema, isStoredInMemoryOnly: true, cloudKitDatabase: .none)
+        )
+        let context = ModelContext(container)
+        let day: TimeInterval = 86_400
+        @discardableResult
+        func stay(daysAgo: Double, north: Double, address: String? = nil, street: String? = nil, label: String? = nil, place: KnownPlace? = nil) -> VisitPlace {
+            let visit = VisitPlace(
+                arrivalDate: now.addingTimeInterval(-daysAgo * day), departureDate: now.addingTimeInterval(-daysAgo * day + 1_800),
+                latitude: 10.8 + north, longitude: 106.7, horizontalAccuracy: 12
+            )
+            visit.formattedAddress = address
+            visit.thoroughfare = street
+            visit.autoLabel = label
+            visit.countryCode = "VN"
+            visit.locality = address == nil ? nil : "Saigon"
+            context.insertOnDay(visit)
+            visit.knownPlace = place
+            return visit
+        }
+        let desk = KnownPlace(name: "Desk", latitude: 10.99, longitude: 106.7)
+        context.insert(desk)
+        let old = stay(daysAgo: 900, north: 0.01)
+        stay(daysAgo: 3, north: 0.02, address: "1 Real Road", street: "Real Road")
+        let recent = stay(daysAgo: 2, north: 0.03, label: "Café")
+        let unnamed = stay(daysAgo: 1, north: 0.04, address: "Somewhere")
+        stay(daysAgo: 1, north: 0.05, address: "Somewhere", place: desk)
+        stay(daysAgo: 0.5, north: 0.06, address: "Somewhere", label: "Park")
+        try context.save()
+
+        let key = { (visit: VisitPlace) in PlaceGeocodeCellCache.nameCellKey(for: visit.coordinate) }
+        let deskKey = PlaceGeocodeCellCache.nameCellKey(for: desk.coordinate)
+        let all = try PlaceGeocodeBackfill.pendingNameWork(in: ModelContext(container))
+        XCTAssertEqual(all.map(\.cellKey), [deskKey, key(unnamed), key(recent), key(old)])
+        let onBattery = now.addingTimeInterval(-PlaceGeocodeBackfill.batteryReach)
+        XCTAssertEqual(
+            try PlaceGeocodeBackfill.pendingNameWork(in: ModelContext(container), since: onBattery).map(\.cellKey),
+            [deskKey, key(unnamed), key(recent)]
+        )
+        let cities = try PlaceGeocodeBackfill.pendingWork(in: ModelContext(container), since: onBattery).map(\.cellKey)
+        XCTAssertEqual(cities, [desk.coordinate, recent.coordinate].map(PlaceGeocodeCellCache.cellKey))
+    }
+
+    /// A few unnamed stays read only their surroundings; many read every stay. Either way
+    /// each takes the name its neighbors carry, and one with no neighbor takes none.
+    func testUnnamedStaysBorrowTheSameNameReadByAreaOrWhole() throws {
+        for unnamedCount in [3, 60] {
+            let schema = Schema(MovesTimelineSchema.models)
+            let container = try ModelContainer(
+                for: schema,
+                configurations: ModelConfiguration(schema: schema, isStoredInMemoryOnly: true, cloudKitDatabase: .none)
+            )
+            let context = ModelContext(container)
+            for index in 0..<unnamedCount {
+                // Far north, where a degree of longitude is short.
+                let latitude = 69.0 + Double(index) * 0.01
+                for (offset, label) in [(0.0, nil), (0.0006, "Spot \(index)"), (0.02, "Elsewhere")] as [(Double, String?)] {
+                    let visit = VisitPlace(
+                        arrivalDate: now.addingTimeInterval(Double(index) * 7_200), departureDate: now.addingTimeInterval(Double(index) * 7_200 + 3_600),
+                        latitude: latitude, longitude: 18.9 + offset, horizontalAccuracy: 20
+                    )
+                    visit.autoLabel = label
+                    context.insertOnDay(visit)
+                }
+            }
+            let alone = VisitPlace(arrivalDate: now, departureDate: now.addingTimeInterval(900), latitude: 10, longitude: 20, horizontalAccuracy: 20)
+            context.insertOnDay(alone)
+            try context.save()
+
+            let reused = try PlaceGeocodeBackfill.reuseNearbyLabels(in: context)
+            XCTAssertEqual(reused, unnamedCount)
+            XCTAssertNil(alone.autoLabel)
+            let names = try context.fetch(FetchDescriptor<VisitPlace>()).filter { $0.longitude == 18.9 }.compactMap(\.autoLabel)
+            XCTAssertEqual(Set(names), Set((0..<unnamedCount).map { "Spot \($0)" }))
+        }
+    }
+
     /// Apple's rate limit ended the whole backfill at its first refusal, so on a phone
     /// with a long history the trickle rarely got past a handful of cells.
     func testBackfillWaitsOutRateLimitAndCarriesOn() async throws {

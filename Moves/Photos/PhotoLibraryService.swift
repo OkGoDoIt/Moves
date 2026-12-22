@@ -21,6 +21,7 @@ actor PhotoLibraryService: PhotoAssetProviding {
     nonisolated var unownedExecutor: UnownedSerialExecutor { queue.asUnownedSerialExecutor() }
 
     private let imageManager = PHCachingImageManager()
+    private static let log = MovesLogger(category: "Photos")
 
     /// Current `.readWrite` status, including `.limited`.
     nonisolated var authorizationStatus: PHAuthorizationStatus {
@@ -68,18 +69,110 @@ actor PhotoLibraryService: PhotoAssetProviding {
 
     func libraryRoll(in interval: DateInterval) async throws -> [LibraryRollEntry] {
         guard hasReadAccess else { return [] }
-        var entries: [LibraryRollEntry] = []
-        Self.fetch(in: interval).enumerateObjects { asset, _, stop in
+        return try Self.readRoll(Self.fetch(in: interval)).map(\.entry)
+    }
+
+    /// The ledger for photos inside `interval`, from the weeks kept since the last look and
+    /// what the library says has changed (`RecentLibraryRoll`).
+    func recentOriginLedger(around interval: DateInterval, now: Date = .now) async throws -> PhotoOriginLedger {
+        let span = PhotoOriginLedger.span(around: interval)
+        // Read first, so a change that lands meanwhile is read again next time.
+        let token = Self.changeToken()
+        let started = ContinuousClock.now
+
+        var kept: RecentLibraryRoll?
+        // With access to a chosen few, a change of the choice is not a change to the library.
+        if authorizationStatus == .authorized, let token,
+           var roll = RecentLibraryRoll.load(), roll.covers(from: span.start, now: now),
+           let changes = Self.changes(since: roll.token) {
+            let recentStart = max(now.addingTimeInterval(-RecentLibraryRoll.freshReach), span.start)
+            let inserted = changes.inserted.isEmpty ? [] : try Self.readRoll(
+                PHAsset.fetchAssets(withLocalIdentifiers: Array(changes.inserted), options: Self.rollOptions())
+            )
+            let recent = try Self.readRoll(Self.fetch(in: DateInterval(start: recentStart, end: span.end)))
+            roll.update(
+                from: span.start,
+                inserted: Dictionary(inserted.map { ($0.id, $0.entry) }) { $1 },
+                deleted: changes.deleted,
+                recent: Dictionary(recent.map { ($0.id, $0.entry) }) { $1 },
+                since: recentStart,
+                token: token
+            )
+            if !roll.isDueInFull(now: now) {
+                roll.save()
+                Self.log.info(
+                    "Library roll: \(roll.entries.count) kept, \(changes.inserted.count) added, \(recent.count) read, \(Self.milliseconds(since: started)) ms"
+                )
+                return PhotoOriginLedger(entries: roll.inOrder)
+            }
+            kept = roll
+        }
+
+        var entries: [String: LibraryRollEntry] = [:]
+        // A month at a time, so PhotoKit's objects for one are gone before the next.
+        var end = span.end
+        while end > span.start {
+            let start = max(end.addingTimeInterval(-30 * 24 * 60 * 60), span.start)
+            try autoreleasepool {
+                for item in try Self.readRoll(Self.fetch(in: DateInterval(start: start, end: end))) {
+                    entries[item.id] = item.entry
+                }
+            }
+            end = start
+        }
+        let same = kept.map { $0.entries == entries ? ", same as kept" : ", kept \($0.entries.count) differed" } ?? ""
+        Self.log.info(
+            "Library roll: read \(entries.count) in full\(same, privacy: .public), \(Self.milliseconds(since: started)) ms"
+        )
+        let roll = RecentLibraryRoll(start: span.start, readInFullAt: now, token: token ?? Data(), entries: entries)
+        if token != nil, authorizationStatus == .authorized { roll.save() }
+        return PhotoOriginLedger(entries: roll.inOrder)
+    }
+
+    private static func milliseconds(since start: ContinuousClock.Instant) -> Int {
+        Int((ContinuousClock.now - start) / .milliseconds(1))
+    }
+
+    /// PhotoKit's persistent change token, archived so two can be compared; nil when
+    /// PhotoKit cannot give one.
+    static func changeToken() -> Data? {
+        let token = PHPhotoLibrary.shared().currentChangeToken
+        return try? NSKeyedArchiver.archivedData(withRootObject: token, requiringSecureCoding: true)
+    }
+
+    /// Items added to and removed from the library since `token`; nil when PhotoKit no
+    /// longer knows, or so many were added that reading everything is cheaper.
+    private static func changes(since token: Data) -> (inserted: Set<String>, deleted: Set<String>)? {
+        guard let token = try? NSKeyedUnarchiver.unarchivedObject(ofClass: PHPersistentChangeToken.self, from: token),
+              let changes = try? PHPhotoLibrary.shared().fetchPersistentChanges(since: token)
+        else { return nil }
+        var inserted = Set<String>()
+        var deleted = Set<String>()
+        for change in changes {
+            guard let details = try? change.changeDetails(for: .asset) else { return nil }
+            inserted.formUnion(details.insertedLocalIdentifiers)
+            deleted.formUnion(details.deletedLocalIdentifiers)
+            guard inserted.count <= RecentLibraryRoll.maximumInserts else { return nil }
+        }
+        return (inserted.subtracting(deleted), deleted)
+    }
+
+    private static func readRoll(_ assets: PHFetchResult<PHAsset>) throws -> [(id: String, entry: LibraryRollEntry)] {
+        var entries: [(id: String, entry: LibraryRollEntry)] = []
+        assets.enumerateObjects { asset, _, stop in
             if Task.isCancelled {
                 stop.pointee = true
                 return
             }
             // PhotoKit objects pile up across a library of hundreds of thousands otherwise.
             autoreleasepool {
-                guard let capturedAt = asset.creationDate, let addedAt = asset.addedDate else { return }
+                guard asset.mediaType == .image || asset.mediaType == .video,
+                      let capturedAt = asset.creationDate, let addedAt = asset.addedDate
+                else { return }
                 let name = Self.originalFileName(of: asset)
                 let number = Self.rollNumber(fileName: name, capturedAt: capturedAt, addedAt: addedAt)
-                entries.append(
+                entries.append((
+                    asset.localIdentifier,
                     LibraryRollEntry(
                         capturedAt: capturedAt,
                         addedAt: addedAt,
@@ -97,7 +190,7 @@ actor PhotoLibraryService: PhotoAssetProviding {
                             )
                         }
                     )
-                )
+                ))
             }
         }
         try Task.checkCancellation()
@@ -213,10 +306,7 @@ actor PhotoLibraryService: PhotoAssetProviding {
         in interval: DateInterval,
         newest limit: Int? = nil
     ) -> PHFetchResult<PHAsset> {
-        let options = PHFetchOptions()
-        if #available(iOS 27, *) {
-            options.prefetchAssetExtendedMetadata = true
-        }
+        let options = rollOptions()
         options.predicate = NSPredicate(
             format: "creationDate >= %@ AND creationDate < %@ AND (mediaType == %d OR mediaType == %d)",
             interval.start as NSDate,
@@ -225,11 +315,19 @@ actor PhotoLibraryService: PhotoAssetProviding {
             PHAssetMediaType.video.rawValue
         )
         options.sortDescriptors = [NSSortDescriptor(key: "creationDate", ascending: limit == nil)]
+        options.fetchLimit = limit ?? 0
+        return PHAsset.fetchAssets(with: options)
+    }
+
+    private static func rollOptions() -> PHFetchOptions {
+        let options = PHFetchOptions()
+        if #available(iOS 27, *) {
+            options.prefetchAssetExtendedMetadata = true
+        }
         options.includeHiddenAssets = false
         options.includeAssetSourceTypes = [.typeUserLibrary]
         options.wantsIncrementalChangeDetails = false
-        options.fetchLimit = limit ?? 0
-        return PHAsset.fetchAssets(with: options)
+        return options
     }
 
     /// Reads only what PhotoKit keeps in its database, so nothing is downloaded from iCloud.
@@ -931,20 +1029,13 @@ final class PhotoLibraryController: ObservableObject {
         }
     }
 
-    /// PhotoKit's persistent change token, archived so two can be compared; nil when
-    /// PhotoKit cannot give one.
-    private static func libraryChangeToken() -> Data? {
-        let token = PHPhotoLibrary.shared().currentChangeToken
-        return try? NSKeyedArchiver.archivedData(withRootObject: token, requiringSecureCoding: true)
-    }
-
     private func performRecentPass(trigger: PhotoRecentPassGate.Trigger) async {
         authorizationStatus = PHPhotoLibrary.authorizationStatus(for: .readWrite)
         let usesFixes = PhotoLibrarySettings.usesCameraPhotosAsFixes && ingestFixes != nil
         let showsPhotos = PhotoLibrarySettings.showsPhotosOnVisits
         guard hasReadAccess, usesFixes || showsPhotos else { return }
         // Read before looking, so a change that lands during the look brings another.
-        let token = Self.libraryChangeToken()
+        let token = PhotoLibraryService.changeToken()
         guard recentPassGate.shouldLook(trigger: trigger, token: token) else { return }
 
         isCheckingRecentPhotos = true
@@ -979,7 +1070,7 @@ final class PhotoLibraryController: ObservableObject {
             // photo added when it was taken still counts.
             let service = service
             let ledger = try? await Task.detached(priority: .utility) {
-                try await service.originLedger(around: interval)
+                try await service.recentOriginLedger(around: interval)
             }.value
             let assets = found.map { $0.resolved(with: ledger) }
 

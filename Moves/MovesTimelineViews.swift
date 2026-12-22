@@ -123,12 +123,15 @@ struct DayTimelinePage: View {
         }
     }
 
-    private static var storeChanges: AnyPublisher<Notification, Never> {
+    /// One shared publisher. One built in `body` was replaced on every redraw, and a save it
+    /// was still holding was lost with it: the page then stayed on its stand-in, "Nothing
+    /// recorded yet", under a header that counted the day's stops.
+    private static let storeChanges: AnyPublisher<Notification, Never> =
         NotificationCenter.default.publisher(for: ModelContext.didSave)
-            .merge(with: NotificationCenter.default.publisher(for: .NSPersistentStoreRemoteChange))
+            .merge(with: ICloudSyncSchedule.arrivals)
             .debounce(for: .milliseconds(300), scheduler: DispatchQueue.main)
+            .share()
             .eraseToAnyPublisher()
-    }
 
     @State private var isPlaceholder = false
 
@@ -658,7 +661,8 @@ struct DayTimelinePageContent: View {
                 if displayedTimelineEntries.isEmpty {
                     emptyTimelinePanel
                         .listRowSeparator(.hidden)
-                        .listRowInsets(EdgeInsets(top: 8, leading: 4, bottom: 8, trailing: 4))
+                        // In line with the map above it.
+                        .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 8, trailing: 16))
                         .listRowBackground(Color.clear)
                 } else {
                     ForEach(Array(displayedTimelineEntries.enumerated()), id: \.element.id) { index, entry in

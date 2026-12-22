@@ -62,7 +62,7 @@ struct MapTabView: View {
     private static let coverageChanges: AnyPublisher<Notification, Never> =
         Publishers.Merge3(NotificationCenter.default.publisher(for: .movesLocationSamplesDidChange),
                           NotificationCenter.default.publisher(for: ModelContext.didSave),
-                          NotificationCenter.default.publisher(for: .NSPersistentStoreRemoteChange))
+                          ICloudSyncSchedule.arrivals)
             .filter(MapTabView.changesWhatTheMapDraws)
             .debounce(for: .milliseconds(500), scheduler: RunLoop.main)
             .share()

@@ -438,6 +438,80 @@ enum PhotoTrailFilter {
     }
 }
 
+/// The weeks of library that say whose a new photo is, kept from one look to the next.
+///
+/// Reading them took 15 to 22 seconds and 2.6 GB each time (Dec 2026), nearly all of it for
+/// photos that had not changed since the look before. PhotoKit can list what was added and
+/// removed since then, so a look reads those and the last few days, and the whole span again
+/// only once a week.
+struct RecentLibraryRoll: Codable, Equatable, Sendable {
+    /// Read afresh each time: a new photo's details can settle a while after it was added.
+    static let freshReach: TimeInterval = 7 * 24 * 60 * 60
+    static let maximumAge: TimeInterval = 7 * 24 * 60 * 60
+    /// An import of more than this is cheaper to read with everything else.
+    static let maximumInserts = 2_000
+
+    /// Covers everything taken from here on.
+    var start: Date
+    var readInFullAt: Date
+    /// PhotoKit's change token, archived, from just before the last read.
+    var token: Data
+    var entries: [String: LibraryRollEntry]
+
+    /// Whether adding the changes to this gives all of the library since `start`.
+    func covers(from start: Date, now: Date) -> Bool {
+        self.start <= start && readInFullAt <= now
+    }
+
+    func isDueInFull(now: Date) -> Bool {
+        now.timeIntervalSince(readInFullAt) > Self.maximumAge
+    }
+
+    /// - Parameters:
+    ///   - inserted: Items added to the library since `token`, whenever they were taken.
+    ///   - recent: Every item taken since `recentStart`.
+    mutating func update(
+        from start: Date,
+        inserted: [String: LibraryRollEntry],
+        deleted: Set<String>,
+        recent: [String: LibraryRollEntry],
+        since recentStart: Date,
+        token: Data
+    ) {
+        entries = entries.filter { id, entry in
+            entry.capturedAt >= start && entry.capturedAt < recentStart && !deleted.contains(id)
+        }
+        for (id, entry) in inserted where entry.capturedAt >= start && entry.capturedAt < recentStart {
+            entries[id] = entry
+        }
+        entries.merge(recent) { _, new in new }
+        self.start = start
+        self.token = token
+    }
+
+    /// Oldest first, as PhotoKit hands them out.
+    var inOrder: [LibraryRollEntry] {
+        entries.sorted { ($0.value.capturedAt, $0.key) < ($1.value.capturedAt, $1.key) }.map(\.value)
+    }
+
+    private static var file: URL {
+        URL.cachesDirectory.appending(path: "RecentPhotos/roll-1.plist")
+    }
+
+    static func load(from file: URL = file) -> RecentLibraryRoll? {
+        guard let data = try? Data(contentsOf: file) else { return nil }
+        return try? PropertyListDecoder().decode(RecentLibraryRoll.self, from: data)
+    }
+
+    func save(to file: URL = file) {
+        let encoder = PropertyListEncoder()
+        encoder.outputFormat = .binary
+        guard let data = try? encoder.encode(self) else { return }
+        try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try? data.write(to: file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+    }
+}
+
 /// Keeps the ledger while an import is under way, and the pieces of the library it is being
 /// made from, so carrying on after Moves was closed does not read the whole library again.
 /// A cache: losing it costs only that reading.
