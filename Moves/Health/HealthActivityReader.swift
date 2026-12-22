@@ -1,6 +1,5 @@
 import Foundation
 import HealthKit
-import os
 
 enum HealthActivityMetric: String, CaseIterable, Sendable {
     case steps
@@ -78,7 +77,7 @@ enum MovesHealthAuthorization {
 }
 
 final class HealthKitActivityReader: HealthActivityReading, @unchecked Sendable {
-    private static let log = Logger(subsystem: MovesAppIdentity.bundleIdentifier, category: "Health")
+    private static let log = MovesLogger(category: "Health")
     private let store = HKHealthStore()
     private let lock = NSLock()
     private var earliestAuthorized: [HealthActivityMetric: Date]?

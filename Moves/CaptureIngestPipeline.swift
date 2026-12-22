@@ -1,6 +1,5 @@
 import CoreLocation
 import Foundation
-import OSLog
 import UIKit
 
 /// Keeps the process running while capture still has something to write.
@@ -103,7 +102,7 @@ final class CaptureIngestPipeline {
         }
     }
 
-    private static let log = Logger(subsystem: MovesAppIdentity.bundleIdentifier, category: "Capture")
+    private static let log = MovesLogger(category: "Capture")
 
     private let assembler: TimelineAssembler
     private let backgroundTime: CaptureBackgroundTime

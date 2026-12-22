@@ -1962,27 +1962,63 @@ final class TimelineAssemblerTests: XCTestCase {
         XCTAssertFalse(attributes.contentDescription?.contains("52.52") ?? true)
     }
 
-    /// The Spotlight fingerprint is the same in every process and kept between launches, so a
-    /// relaunch with unchanged stays does not re-donate them all; a rename does.
+    /// Up to build 110 one new stay sent all 23,000 to Spotlight again at the next opening.
     @MainActor
-    func testSpotlightFingerprintSurvivesARelaunchAndFollowsARename() throws {
-        let arrival = Date(timeIntervalSince1970: 1_800_000_000)
-        let place = VisitPlace(
-            arrivalDate: arrival, departureDate: arrival.addingTimeInterval(1800),
-            latitude: 52.52, longitude: 13.405, horizontalAccuracy: 15, userLabel: "Office"
+    func testSpotlightIsSentOnlyTheStaysThatChangedSinceTheLastLaunch() throws {
+        let start = Date(timeIntervalSince1970: 1_800_000_000)
+        let places = ["Office", "Café", "Gym"].enumerated().map { index, name in
+            let arrival = start.addingTimeInterval(Double(index) * 7_200)
+            return VisitPlace(
+                arrivalDate: arrival, departureDate: arrival.addingTimeInterval(1_800),
+                latitude: 52.52, longitude: 13.405, horizontalAccuracy: 15, userLabel: name
+            )
+        }
+        let directory = FileManager.default.temporaryDirectory.appending(path: "SpotlightRecord-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let record = SpotlightIndexRecord(url: directory.appending(path: "stays.plist"))
+        XCTAssertNil(record.load(), "nothing known: Spotlight's copy starts over")
+
+        let first = places.prefix(2).map { VisitedPlaceEntity(place: $0) }
+        record.save(Dictionary(uniqueKeysWithValues: first.map { ($0.id, SpotlightIndexRecord.signature(of: $0)) }))
+        let sent = try XCTUnwrap(SpotlightIndexRecord(url: record.url).load())
+
+        let unchanged = SpotlightIndexRecord.changes(from: sent, to: places.prefix(2).map { VisitedPlaceEntity(place: $0) })
+        XCTAssertTrue(unchanged.changed.isEmpty)
+        XCTAssertTrue(unchanged.removed.isEmpty)
+
+        // The first stay is gone, the second renamed, and the third new.
+        places[1].userLabel = "Bakery"
+        let later = SpotlightIndexRecord.changes(from: sent, to: places.dropFirst().map { VisitedPlaceEntity(place: $0) })
+        XCTAssertEqual(later.changed.map(\.name), ["Bakery", "Gym"])
+        XCTAssertEqual(later.removed, [places[0].id.uuidString])
+    }
+
+    /// The log file is written as lines are logged, never read back out of the system log:
+    /// that cost 80 to 100 GB of reading a day.
+    func testLogLinesReachTheFileAtOnceWithoutPrivateValues() throws {
+        let directory = FileManager.default.temporaryDirectory.appending(path: "DiagnosticsLog-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let file = directory.appending(path: "moves.log")
+        let log = DiagnosticsLog(directory: directory, maximumBytes: 2_000)
+        let logger = MovesLogger(category: "Test", file: log)
+
+        let place = "Home", reason = "settled"
+        logger.notice("At \(place), \(reason, privacy: .public), \(12.345, format: .fixed(precision: 1)) m, \(3) fixes, \(true)")
+        logger.debug("Never kept")
+        log.flush()
+        let text = try String(contentsOf: file, encoding: .utf8)
+        XCTAssertTrue(text.contains("---- launch, version"))
+        XCTAssertTrue(text.contains("[Test] notice: At <private>, settled, 12.3 m, 3 fixes, true\n"), text)
+        XCTAssertFalse(text.contains("Never kept"))
+
+        // Two files at most, and the newest line is always in the current one.
+        for index in 0..<200 { logger.info("Line \(index)") }
+        log.flush()
+        XCTAssertEqual(
+            try FileManager.default.contentsOfDirectory(atPath: directory.path).sorted(), ["moves.1.log", "moves.log"]
         )
-        let entities = [VisitedPlaceEntity(place: place)]
-        // FNV-1a gives a fixed value for fixed input, unlike `Hasher`.
-        XCTAssertEqual(SpotlightIndexMemo.signature(of: entities), SpotlightIndexMemo.signature(of: [VisitedPlaceEntity(place: place)]))
-
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: "SpotlightIndexMemoTests"))
-        defaults.removePersistentDomain(forName: "SpotlightIndexMemoTests")
-        SpotlightIndexMemo(defaults: defaults).signature = SpotlightIndexMemo.signature(of: entities)
-        XCTAssertEqual(SpotlightIndexMemo(defaults: defaults).signature, SpotlightIndexMemo.signature(of: entities))
-
-        place.userLabel = "Studio"
-        XCTAssertNotEqual(SpotlightIndexMemo.signature(of: [VisitedPlaceEntity(place: place)]), SpotlightIndexMemo.signature(of: entities))
-        defaults.removePersistentDomain(forName: "SpotlightIndexMemoTests")
+        XCTAssertTrue(try String(contentsOf: file, encoding: .utf8).hasSuffix("Line 199\n"))
+        XCTAssertLessThan(try Data(contentsOf: file).count, 2_200)
     }
 
     private func makeInMemoryContainer() throws -> ModelContainer {

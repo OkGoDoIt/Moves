@@ -171,9 +171,15 @@ What that record showed on Roger's phone (Dec 2026, builds 93–103):
   logs "Started in the background: timeline waits" and holds about 24 MB; the timeline
   with its map holds several times that. The simulator cannot start an app in the
   background: launch with `SIMCTL_CHILD_MOVES_START_UNSEEN=1`, open another app, and
-  come back, and the first time in front stands in for that start. `DiagnosticsLog` writes
-  its file 5 and 30 seconds into every start, then every five minutes: build 104's first
-  background start ran three minutes, was ended by iOS, and left only its launch line.
+  come back, and the first time in front stands in for that start.
+- The log itself was the biggest reader (Dec 22, build 110). `DiagnosticsLog` filled its file
+  from `OSLogStore`, which goes through the whole phone's log on every read: 2.5 GB and about
+  5 seconds of processor time, by a helper (`OSLogService`) billed to Moves, at 5 and 30
+  seconds into every start and every five minutes of a trip, 80–100 GB a day. Lines were
+  still lost when iOS ended the app between reads. Log with `MovesLogger`, which appends each
+  line to the file as it is logged; a plain `Logger` line never reaches the file. Never read
+  `OSLogStore` in the app. To see a helper's cost, record the phone with
+  `xcrun xctrace record --template "Activity Monitor" --device <udid> --all-processes`.
 - The iCloud mirror was the biggest cost on battery (Dec 10, build 106): every mirrored row
   carries about 3 KB of sync metadata (`ANSCKRECORDMETADATAENCODEDRECORDASSET`, 1.57 GB of
   a 1.8 GB store, while the timeline itself is about 80 MB), every save during a trip
@@ -190,9 +196,14 @@ What that record showed on Roger's phone (Dec 2026, builds 93–103):
   mirrored launch. Do not open the store with the mirror unconditionally again. A power
   log's `PLCoalitionAgent_EventInterval_CoalitionInterval` row for Moves shows the cost
   directly: `byteswritten` and `bytesread` per five minutes.
-- Route matching (directions requests) runs only on the charger, and Spotlight keeps its
-  index fingerprint between launches (`SpotlightIndexMemo`); before, every process's first
-  open re-donated every stay.
+- Route matching (directions requests) runs only on the charger.
+- Spotlight is sent only the stays that changed: `SpotlightIndexRecord` keeps what it last
+  received for each stay. Up to build 110 one new stay re-donated all 23,000, about 50
+  seconds of `searchd` at most openings.
+- A look for new photos is expensive because telling whose photos they are reads months of
+  the library: 22 seconds and 2.6 GB in `assetsd` for nine new photos. With Moves closed and
+  off the charger there is at most one an hour (`PhotoRecentPassGate`); opening Moves or
+  plugging in looks sooner.
 - The capture policy itself was not the waste: on build 103 the sessions that looked like
   false starts were a real departure underground, where fixes are too poor to show movement.
   Do not shorten the settle times on that evidence.
@@ -277,7 +288,8 @@ with private PhotoKit property sets without asking Roger: he chose public API on
   fetches or per-stay saves, which made the first importer take minutes per thousand
   photos. History samples are `.photoLibrary` and still never feed stay inference.
 - **New photos.** Each look at the library (scene active, a PhotoKit change, or a new
-  location batch, at most every three minutes) passes recent camera photos through
+  location batch, at most every three minutes, or every hour with Moves closed on battery)
+  passes recent camera photos through
   `PhotoFixPlausibility`, which checks them against the phone's own fixes, and hands the
   accepted ones to `MovesLocationCaptureManager.ingestPhotoFixes` as `.cameraPhoto`
   samples. Those do feed stay inference, and are never uploaded automatically. A shared

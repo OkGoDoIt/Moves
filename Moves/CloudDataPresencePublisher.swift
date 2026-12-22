@@ -147,7 +147,7 @@ enum ICloudSyncBackgroundTask {
     /// Must stay in sync with `BGTaskSchedulerPermittedIdentifiers` in `Info.plist`,
     /// which declares it as `$(PRODUCT_BUNDLE_IDENTIFIER).iCloudSync`.
     static let taskIdentifier = "\(MovesAppIdentity.bundleIdentifier).iCloudSync"
-    private static let log = Logger(subsystem: MovesAppIdentity.bundleIdentifier, category: "iCloudSync")
+    private static let log = MovesLogger(category: "iCloudSync")
 
     static func register() {
         BGTaskScheduler.shared.register(forTaskWithIdentifier: taskIdentifier, using: nil) { task in

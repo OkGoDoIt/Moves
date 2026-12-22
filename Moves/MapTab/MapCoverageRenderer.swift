@@ -4,7 +4,6 @@ import CoreLocation
 import Foundation
 import MapKit
 import Observation
-import OSLog
 import SwiftData
 import SwiftUI
 
@@ -824,7 +823,7 @@ final class MapCoverageController {
     @ObservationIgnored private var countsCache: (key: SubsetKey, counts: (tracks: Int, stays: Int))?
     @ObservationIgnored private var rasterCache: [(key: RasterKey, raster: MapCoverageRaster)] = []
     @ObservationIgnored private var memoryRelief: NSObjectProtocol?
-    nonisolated private static let log = Logger(subsystem: MovesAppIdentity.bundleIdentifier, category: "MapCoverage")
+    nonisolated private static let log = MovesLogger(category: "MapCoverage")
     /// Finished bitmaps kept for panning back or switching layers back, by total size.
     static let rasterCacheBytes = 48 * 1_048_576
 

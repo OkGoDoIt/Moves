@@ -3,7 +3,6 @@ import Contacts
 import CoreLocation
 import Foundation
 import MapKit
-import OSLog
 import SwiftData
 import UIKit
 
@@ -298,7 +297,7 @@ enum PlaceGeocodeBackfill {
     /// Waits for one cell before the run gives up until the next one.
     static let maximumBusyWaits = 3
 
-    static let log = Logger(subsystem: MovesAppIdentity.bundleIdentifier, category: "PlaceGeocodeBackfill")
+    static let log = MovesLogger(category: "PlaceGeocodeBackfill")
 
     private static let lock = PlaceGeocodeBackfillLock()
 

@@ -104,6 +104,10 @@ struct PhotoFixStatus: Equatable, Sendable {
 /// for a photo still waiting for the phone's own fixes around it, new fixes.
 struct PhotoRecentPassGate: Equatable {
     private static let minimumAutomaticInterval: TimeInterval = 3 * 60
+    /// With Moves closed and the phone off the charger. To tell whose photos they are, a
+    /// look reads three months of the library: 22 seconds and 2.6 GB on Roger's phone, once
+    /// for nearly every photo taken on a day out. Opening Moves or charging looks sooner.
+    private static let minimumIntervalOnBattery: TimeInterval = 60 * 60
 
     enum Trigger: Equatable {
         /// PhotoKit reported a change, or Moves became active.
@@ -147,6 +151,8 @@ struct PhotoRecentPassGate: Equatable {
         lastToken = record.token
         hasLooked = true
         photosWaitingForFixes = record.photosWaitingForFixes
+        // iOS starts Moves at most departures, and each start would look again at once.
+        lastAttemptAt = record.lookedAt
     }
 
     /// Nil before the first look.
@@ -160,11 +166,12 @@ struct PhotoRecentPassGate: Equatable {
         )
     }
 
-    func delayBeforeAttempt(trigger: Trigger, now: Date) -> TimeInterval {
+    /// - Parameter savesBattery: Moves is closed and the phone is not charging.
+    func delayBeforeAttempt(trigger: Trigger, savesBattery: Bool, now: Date) -> TimeInterval {
         guard trigger != .access, let lastAttemptAt else { return 0 }
         let elapsed = now.timeIntervalSince(lastAttemptAt)
         guard elapsed >= 0 else { return 0 }
-        return max(0, Self.minimumAutomaticInterval - elapsed)
+        return max(0, (savesBattery ? Self.minimumIntervalOnBattery : Self.minimumAutomaticInterval) - elapsed)
     }
 
     mutating func recordAttempt(at now: Date) {

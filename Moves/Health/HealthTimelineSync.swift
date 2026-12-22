@@ -1,6 +1,5 @@
 import CoreLocation
 import Foundation
-import os
 import SwiftData
 
 // MARK: - Settings
@@ -324,7 +323,7 @@ struct HealthSyncReport: Equatable {
 /// actor, and Health answers that are unknown are retried on a later run.
 @MainActor
 final class HealthTimelineSync {
-    static let log = Logger(subsystem: MovesAppIdentity.bundleIdentifier, category: "Health")
+    static let log = MovesLogger(category: "Health")
     static let recentDays = 14
     static let minimumInterval: TimeInterval = 2 * 60
     /// Late Apple Watch samples arrive within hours, not days.

@@ -462,14 +462,109 @@ extension VisitedPlaceEntityQuery: IndexedEntityQuery {
 enum VisitedPlaceSpotlightIndexer {
     static let indexName = "MovesVisitedPlaces"
 
-    static func replaceIndex(with entities: [VisitedPlaceEntity]) async throws {
-        let index = CSSearchableIndex(name: indexName)
-        try await index.deleteAppEntities(ofType: VisitedPlaceEntity.self)
+    /// Starts Spotlight's copy over.
+    static func replaceIndex(with entities: [VisitedPlaceEntity], record: SpotlightIndexRecord = .standard) async throws {
+        record.clear()
+        try await updateIndex(to: entities, record: record)
+    }
 
-        for start in stride(from: 0, to: entities.count, by: 250) {
-            let end = min(start + 250, entities.count)
-            try await index.indexAppEntities(Array(entities[start..<end]))
+    /// Sends Spotlight the stays that are new, changed, or gone since the last update.
+    ///
+    /// Every new stay used to delete and re-donate all of them. On Roger's phone that was
+    /// 23,000 stays and about 50 seconds of Spotlight's processor time at most openings.
+    static func updateIndex(to entities: [VisitedPlaceEntity], record: SpotlightIndexRecord = .standard) async throws {
+        let index = CSSearchableIndex(name: indexName)
+        let known = record.load()
+        if known == nil {
+            try await index.deleteAppEntities(ofType: VisitedPlaceEntity.self)
         }
+        var sent = known ?? [:]
+        // Kept even when leaving Moves stops this halfway, so the next update carries on.
+        defer { if sent != known { record.save(sent) } }
+
+        let changes = SpotlightIndexRecord.changes(from: sent, to: entities)
+        for batch in changes.removed.inBatches(of: 250) {
+            try Task.checkCancellation()
+            try await index.deleteAppEntities(identifiedBy: batch, ofType: VisitedPlaceEntity.self)
+            for id in batch { sent[id] = nil }
+        }
+        for batch in changes.changed.inBatches(of: 250) {
+            try Task.checkCancellation()
+            try await index.indexAppEntities(batch)
+            for entity in batch { sent[entity.id] = SpotlightIndexRecord.signature(of: entity) }
+        }
+    }
+}
+
+/// What Spotlight last received for each stay, kept between launches.
+struct SpotlightIndexRecord: Sendable {
+    static let standard = SpotlightIndexRecord(
+        url: URL.applicationSupportDirectory.appending(path: "Spotlight/VisitedPlaces.plist")
+    )
+
+    let url: URL
+
+    /// Nil when nothing is known, which means Spotlight's copy has to start over.
+    func load() -> [String: Int64]? {
+        guard let data = try? Data(contentsOf: url) else { return nil }
+        return try? PropertyListDecoder().decode([String: Int64].self, from: data)
+    }
+
+    func save(_ signatures: [String: Int64]) {
+        let encoder = PropertyListEncoder()
+        encoder.outputFormat = .binary
+        guard let data = try? encoder.encode(signatures) else { return }
+        try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        do {
+            try data.write(to: url, options: .atomic)
+            // Spotlight's index is not in a device backup, so a restored phone starts over.
+            var file = url
+            var values = URLResourceValues()
+            values.isExcludedFromBackup = true
+            try file.setResourceValues(values)
+        } catch {
+            // An outdated record would hide changes from Spotlight.
+            clear()
+        }
+    }
+
+    func clear() {
+        try? FileManager.default.removeItem(at: url)
+    }
+
+    static func changes(
+        from sent: [String: Int64],
+        to entities: [VisitedPlaceEntity]
+    ) -> (changed: [VisitedPlaceEntity], removed: [String]) {
+        let current = Set(entities.map(\.id))
+        return (
+            entities.filter { sent[$0.id] != signature(of: $0) },
+            sent.keys.filter { !current.contains($0) }
+        )
+    }
+
+    /// FNV-1a over everything Spotlight shows for a stay. `Hasher` is seeded differently in
+    /// every process, so its values cannot be kept.
+    static func signature(of entity: VisitedPlaceEntity) -> Int64 {
+        var hash: UInt64 = 0xcbf2_9ce4_8422_2325
+        func mix<S: Sequence>(_ bytes: S) where S.Element == UInt8 {
+            for byte in bytes {
+                hash ^= UInt64(byte)
+                hash = hash &* 0x0000_0100_0000_01b3
+            }
+        }
+        for text in [entity.name, entity.dayKey, entity.timeZone.identifier] {
+            mix(text.utf8)
+            mix(CollectionOfOne(0))
+        }
+        withUnsafeBytes(of: entity.visitedAt.timeIntervalSinceReferenceDate.bitPattern.littleEndian) { mix($0) }
+        return Int64(bitPattern: hash)
+    }
+}
+
+private extension Array {
+    func inBatches(of size: Int) -> [[Element]] {
+        stride(from: 0, to: count, by: size).map { Array(self[$0..<Swift.min($0 + size, count)]) }
     }
 }
 

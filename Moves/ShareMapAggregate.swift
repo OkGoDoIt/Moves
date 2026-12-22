@@ -2,7 +2,6 @@ import BackgroundTasks
 import CoreLocation
 import CryptoKit
 import Foundation
-import OSLog
 import SwiftData
 import UIKit
 
@@ -248,7 +247,7 @@ enum ShareMapAggregateStore {
 }
 
 enum ShareMapAggregateBuilder {
-    private static let log = Logger(subsystem: MovesAppIdentity.bundleIdentifier, category: "ShareMapAggregate")
+    private static let log = MovesLogger(category: "ShareMapAggregate")
 
     /// Reads the store into plain values before doing any work with them.
     ///

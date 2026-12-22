@@ -1,5 +1,4 @@
 import Foundation
-import OSLog
 import QuartzCore
 import UIKit
 
@@ -9,7 +8,7 @@ import UIKit
 @MainActor
 final class MapPerformanceProbe {
     static let shared = MapPerformanceProbe()
-    nonisolated static let log = Logger(subsystem: MovesAppIdentity.bundleIdentifier, category: "Map")
+    nonisolated static let log = MovesLogger(category: "Map")
 
     private var link: CADisplayLink?
     private var label = ""

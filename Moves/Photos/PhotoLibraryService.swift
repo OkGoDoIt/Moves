@@ -1,7 +1,6 @@
 import Combine
 import CoreLocation
 import Foundation
-import OSLog
 import Photos
 import PhotosUI
 import SwiftData
@@ -365,7 +364,7 @@ final class PhotoLibraryController: ObservableObject {
     private(set) static weak var current: PhotoLibraryController?
 
     /// Counts only. Where a photo was taken never reaches the log.
-    private static let log = Logger(subsystem: MovesAppIdentity.bundleIdentifier, category: "Photos")
+    private static let log = MovesLogger(category: "Photos")
 
     init(
         modelContainer: ModelContainer,
@@ -448,6 +447,9 @@ final class PhotoLibraryController: ObservableObject {
         let charging = Self.deviceIsCharging
         guard charging != isCharging else { return }
         isCharging = charging
+        if charging, let waiting = queuedRecentPassTrigger {
+            Task { await processRecentPhotos(trigger: waiting) }
+        }
         guard isImporting else { return }
         Self.log.notice("Photo history \(charging ? "continues: charging" : "waits: unplugged", privacy: .public)")
         guard charging else { return }
@@ -858,11 +860,16 @@ final class PhotoLibraryController: ObservableObject {
     private func runQueuedRecentPass() async {
         guard let trigger = queuedRecentPassTrigger else { return }
         let now = Date.now
-        let delay = recentPassGate.delayBeforeAttempt(trigger: trigger, now: now)
+        let delay = recentPassGate.delayBeforeAttempt(
+            trigger: trigger,
+            savesBattery: UIApplication.shared.applicationState == .background && !Self.deviceIsCharging,
+            now: now
+        )
         if delay > 0 {
             // A PhotoKit change while stopped may be the last event for hours.
-            // Keep one pending pass without making scene activation wait for it.
-            guard deferredRecentPassTask == nil else { return }
+            // Keep one pending pass without making scene activation wait for it. A later
+            // trigger replaces it: opening Moves shortens an hour's wait to minutes.
+            deferredRecentPassTask?.cancel()
             deferredRecentPassTask = Task { [weak self] in
                 try? await Task.sleep(for: .seconds(delay))
                 guard !Task.isCancelled, let self else { return }

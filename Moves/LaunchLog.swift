@@ -8,8 +8,8 @@ import os
 /// `log stream --predicate 'subsystem == "<bundle id>" AND category == "Launch"'`, or in
 /// Instruments through the matching signposts. Nothing here carries a name or a coordinate.
 enum LaunchLog {
-    static let logger = Logger(subsystem: MovesAppIdentity.bundleIdentifier, category: "Launch")
-    static let signposter = OSSignposter(logger: logger)
+    static let logger = MovesLogger(category: "Launch")
+    static let signposter = OSSignposter(subsystem: MovesAppIdentity.bundleIdentifier, category: "Launch")
 
     /// When the kernel started this process, so a stage can say how far into launch it ran.
     private static let processStart: Date = {

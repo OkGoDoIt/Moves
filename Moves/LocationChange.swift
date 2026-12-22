@@ -3,7 +3,6 @@ import Combine
 import CoreLocation
 import CoreMotion
 import MapKit
-import os
 import SwiftData
 import UserNotifications
 import UIKit
@@ -557,7 +556,7 @@ actor CLGeocoderPlaceNameResolver: PlaceNameResolver {
 
 @MainActor
 final class DefaultTimelineAssembler: TimelineAssembler {
-    private static let timelineLog = Logger(subsystem: MovesAppIdentity.bundleIdentifier, category: "Timeline")
+    private static let timelineLog = MovesLogger(category: "Timeline")
 
     private let repository: TimelineRepository
     private let motionClassifier: MotionClassifier
@@ -1262,7 +1261,7 @@ final class MovesLocationCaptureManager: NSObject, ObservableObject, LocationCap
     /// Location is allowed, but only approximately. Trips cannot be followed then.
     @Published private(set) var isPreciseLocationOff = false
 
-    private static let captureLog = Logger(subsystem: MovesAppIdentity.bundleIdentifier, category: "Capture")
+    private static let captureLog = MovesLogger(category: "Capture")
     private static let departureRegionIdentifier = "Moves.capture.departure"
 
     private let manager = CLLocationManager()
@@ -1976,15 +1975,6 @@ final class MovesLocationCaptureManager: NSObject, ObservableObject, LocationCap
             storePendingContinuousFixes(reason: "settled", rebuild: .now(scope), now: now)
             if anchor?.supportsDepartureRegion != true {
                 Self.captureLog.notice("Settled without a precise point; relying on motion, visits, and significant changes")
-            }
-            // iOS suspends the app seconds after an arrival, and often ends it before it
-            // runs again. Lines not in the file by then went with the process: the log of
-            // every trip used to stop minutes before the trip did.
-            if !shouldSkipLiveTracking {
-                Task(priority: .utility) { [pipeline] in
-                    await pipeline.drain()
-                    await DiagnosticsLog.shared.export()
-                }
             }
         case .turnedOff:
             Self.captureLog.notice("Trip following off")

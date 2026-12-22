@@ -3,7 +3,6 @@ import CoreLocation
 import FogOfWorldKit
 import Foundation
 import MapKit
-import OSLog
 import SwiftData
 
 /// Plain values for one stretch of time, copied out of SwiftData on a private context.
@@ -260,7 +259,7 @@ struct MapTileBuildProgress: Equatable, Sendable {
 
 /// Brings the tile pyramid up to date with the store, a month at a time, newest first.
 enum MapTileBuilder {
-    nonisolated static let log = Logger(subsystem: MovesAppIdentity.bundleIdentifier, category: "MapTiles")
+    nonisolated static let log = MovesLogger(category: "MapTiles")
 
     /// Tiles one month's values at every level, plus its summary.
     static func build(month bucket: Int, values: MapTileSourceValues, calendar: Calendar) -> (tiles: [MapTileKey: MapTileContent], summary: MapMonthSummary) {

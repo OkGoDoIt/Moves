@@ -1,6 +1,5 @@
 import BackgroundTasks
 import Foundation
-import OSLog
 import SwiftData
 
 enum DailyTimelineBackupFormat: String, CaseIterable, Identifiable {
@@ -62,7 +61,7 @@ enum DailyTimelineBackup {
     static let usesMonthlyFoldersKey = "Moves.dailyTimelineBackup.usesMonthlyFolders"
     static let cloudContainerIdentifier = MovesAppIdentity.cloudKitContainerIdentifier
 
-    static let log = Logger(subsystem: MovesAppIdentity.bundleIdentifier, category: "DailyTimelineBackup")
+    static let log = MovesLogger(category: "DailyTimelineBackup")
 
     static func isEnabled(userDefaults: UserDefaults = .standard) -> Bool {
         userDefaults.bool(forKey: isEnabledKey)

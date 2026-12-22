@@ -9,7 +9,6 @@ import SwiftUI
 import SwiftData
 import AppIntents
 import BackgroundTasks
-import OSLog
 import UIKit
 import UserNotifications
 
@@ -268,7 +267,6 @@ private final class MovesRuntime: ObservableObject {
         MovesIntentRuntime.shared.configure(modelContainer: container, captureManager: captureManager)
         MovesAppShortcuts.updateAppShortcutParameters()
         if !ProcessInfo.processInfo.isRunningUnitTests {
-            Task(priority: .utility) { await DiagnosticsLog.shared.start() }
             MemoryRelief.start()
             TimelineSchemaUpgrader.runIfNeeded(container: container)
             TimelineSchemaUpgrader.removeRejectedPhotoStaysIfAny(container: container)
@@ -392,10 +390,6 @@ private struct MovesRunningContent: View {
             MemoryRelief.sceneChanged(isBackground: newPhase == .background, isActive: newPhase == .active)
             importQueue.sceneChanged(newPhase)
             photoLibraryController.sceneChanged(isActive: newPhase == .active)
-            // Leaving and returning are when the log is most worth having on disk.
-            if newPhase != .inactive {
-                Task(priority: .utility) { await DiagnosticsLog.shared.export() }
-            }
             if newPhase == .background {
                 owesReturnWork = true
                 Task(priority: .utility) { await PlaceGeocodeBackfill.stopForegroundTrickle() }
@@ -445,7 +439,7 @@ struct BackgroundProcessingSchedule: Sendable {
     var requiresNetworkConnectivity = false
 
     @MainActor private static var beingScheduled: Set<String> = []
-    private static let log = Logger(subsystem: MovesAppIdentity.bundleIdentifier, category: "BackgroundTasks")
+    private static let log = MovesLogger(category: "BackgroundTasks")
 
     @discardableResult
     func ensureScheduled(when isEnabled: @escaping @MainActor () -> Bool = { true }) -> Task<Void, Never> {

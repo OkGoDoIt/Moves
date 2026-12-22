@@ -3,7 +3,6 @@ import CoreData
 import CoreLocation
 import CoreTransferable
 import Foundation
-import OSLog
 import SwiftData
 import SwiftUI
 import UniformTypeIdentifiers
@@ -350,8 +349,6 @@ struct ContentView: View {
     /// The time zone `dayTimelines` was laid out in.
     @State private var dayIndexTimeZone: TimeZone?
     @State private var spotlightRefreshTask: Task<Void, Never>?
-    /// A plain box: remembering what was indexed must not re-render the Timeline.
-    @State private var spotlightMemo = SpotlightIndexMemo()
     @State private var didOpenScreenshotMove = false
     @State private var didOpenInitialDay = false
     @ObservedObject private var routeTrackingPreview = RouteTrackingPreview.shared
@@ -428,7 +425,7 @@ struct ContentView: View {
         return true
     }
 
-    private static let pagerLog = Logger(subsystem: MovesAppIdentity.bundleIdentifier, category: "Timeline")
+    private static let pagerLog = MovesLogger(category: "Timeline")
 
     private var dayPagerScrollView: some View {
         ScrollView(.horizontal) {
@@ -971,14 +968,12 @@ struct ContentView: View {
         guard scenePhase == .active else { return }
         spotlightRefreshTask?.cancel()
         let container = modelContext.container
-        let memo = spotlightMemo
-        let lastSignature = memo.signature
         spotlightRefreshTask = Task {
             do {
                 try await Task.sleep(for: .seconds(1))
-                // The whole history is read, fingerprinted, and compared off the main actor;
-                // an unchanged index costs the main thread nothing.
-                let built = try await importWorkerValue(Task.detached(priority: .utility) { () throws -> (entities: [VisitedPlaceEntity], signature: UInt64)? in
+                // The whole history is read and compared off the main actor; an unchanged
+                // index costs the main thread nothing.
+                try await importWorkerValue(Task.detached(priority: .utility) {
                     let context = ModelContext(container)
                     var entities: [VisitedPlaceEntity] = []
                     var query = FetchDescriptor<VisitPlace>.live(sortBy: [SortDescriptor(\.arrivalDate)])
@@ -997,13 +992,8 @@ struct ContentView: View {
                         if count < 500 { break }
                         offset += count
                     }
-                    let signature = SpotlightIndexMemo.signature(of: entities)
-                    return signature == lastSignature ? nil : (entities, signature)
+                    try await VisitedPlaceSpotlightIndexer.updateIndex(to: entities)
                 })
-                try Task.checkCancellation()
-                guard let built else { return }
-                try await VisitedPlaceSpotlightIndexer.replaceIndex(with: built.entities)
-                memo.signature = built.signature
             } catch { /* A later save retries; indexing never affects recording. */ }
         }
     }
@@ -2086,46 +2076,6 @@ private struct RequestedMoveDetailView: View {
             move = try? modelContext.fetch(query).first
             didLoad = true
         }
-    }
-}
-
-/// The fingerprint of what Spotlight last indexed, kept between launches.
-///
-/// It used to live only in memory, and `Hasher` is seeded differently in every process, so
-/// the first open of every process deleted and re-donated every stay (23,000 on Roger's
-/// phone), and Spotlight re-indexed them all.
-@MainActor
-final class SpotlightIndexMemo {
-    static let defaultsKey = "Moves.spotlight.indexSignature"
-    private let defaults: UserDefaults
-
-    init(defaults: UserDefaults = .standard) {
-        self.defaults = defaults
-    }
-
-    var signature: UInt64? {
-        get { (defaults.object(forKey: Self.defaultsKey) as? NSNumber)?.uint64Value }
-        set { defaults.set(newValue.map { NSNumber(value: $0) }, forKey: Self.defaultsKey) }
-    }
-
-    /// FNV-1a over each stay's id, name, and visit time: the same history gives the same
-    /// value in every process.
-    nonisolated static func signature(of entities: [VisitedPlaceEntity]) -> UInt64 {
-        var hash: UInt64 = 0xcbf2_9ce4_8422_2325
-        func mix<S: Sequence>(_ bytes: S) where S.Element == UInt8 {
-            for byte in bytes {
-                hash ^= UInt64(byte)
-                hash = hash &* 0x0000_0100_0000_01b3
-            }
-        }
-        for entity in entities {
-            mix(entity.id.utf8)
-            mix(CollectionOfOne(0))
-            mix(entity.name.utf8)
-            mix(CollectionOfOne(0))
-            withUnsafeBytes(of: entity.visitedAt.timeIntervalSinceReferenceDate.bitPattern.littleEndian) { mix($0) }
-        }
-        return hash
     }
 }
 

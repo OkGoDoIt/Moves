@@ -37,7 +37,7 @@ enum MemoryRelief {
     nonisolated static let trimInterval: TimeInterval = 60
     nonisolated static let trimThresholdMegabytes: Double = 120
 
-    nonisolated static let log = Logger(subsystem: MovesAppIdentity.bundleIdentifier, category: "Memory")
+    nonisolated static let log = MovesLogger(category: "Memory")
 
     private static var pendingRelease: Task<Void, Never>?
     private static var warningObserver: NSObjectProtocol?

@@ -741,16 +741,34 @@ final class PhotoHistoryImporterTests: XCTestCase {
 
     func testRecentPhotoAttemptsShareCooldownAcrossSources() {
         var gate = PhotoRecentPassGate()
-        XCTAssertEqual(gate.delayBeforeAttempt(trigger: .library, now: epoch), 0)
+        func delay(_ trigger: PhotoRecentPassGate.Trigger, after seconds: TimeInterval) -> TimeInterval {
+            gate.delayBeforeAttempt(trigger: trigger, savesBattery: false, now: epoch.addingTimeInterval(seconds))
+        }
+        XCTAssertEqual(delay(.library, after: 0), 0)
         gate.recordAttempt(at: epoch)
-        let shortlyAfter = epoch.addingTimeInterval(12)
-        XCTAssertEqual(gate.delayBeforeAttempt(trigger: .library, now: shortlyAfter), 168)
-        XCTAssertEqual(gate.delayBeforeAttempt(trigger: .newFixes, now: shortlyAfter), 168)
-        XCTAssertEqual(gate.delayBeforeAttempt(trigger: .access, now: shortlyAfter), 0)
-        gate.recordAttempt(at: shortlyAfter)
-        XCTAssertEqual(gate.delayBeforeAttempt(trigger: .newFixes, now: epoch.addingTimeInterval(180)), 12)
-        XCTAssertEqual(gate.delayBeforeAttempt(trigger: .library, now: epoch.addingTimeInterval(192)), 0)
-        XCTAssertEqual(gate.delayBeforeAttempt(trigger: .library, now: epoch), 0, "The clock moved back")
+        XCTAssertEqual(delay(.library, after: 12), 168)
+        XCTAssertEqual(delay(.newFixes, after: 12), 168)
+        XCTAssertEqual(delay(.access, after: 12), 0)
+        gate.recordAttempt(at: epoch.addingTimeInterval(12))
+        XCTAssertEqual(delay(.newFixes, after: 180), 12)
+        XCTAssertEqual(delay(.library, after: 192), 0)
+        XCTAssertEqual(delay(.library, after: 0), 0, "The clock moved back")
+    }
+
+    /// A look reads months of the library, and on a day out nearly every photo started one.
+    func testRecentPhotosWaitLongerWithMovesClosedOnBattery() throws {
+        var gate = PhotoRecentPassGate()
+        gate.recordAttempt(at: epoch)
+        gate.recordLook(token: Data("token-1".utf8), photosWaitingForFixes: false)
+        let later = epoch.addingTimeInterval(20 * 60)
+        XCTAssertEqual(gate.delayBeforeAttempt(trigger: .library, savesBattery: true, now: later), 40 * 60)
+        XCTAssertEqual(gate.delayBeforeAttempt(trigger: .library, savesBattery: false, now: later), 0, "opened, or charging")
+        XCTAssertEqual(gate.delayBeforeAttempt(trigger: .access, savesBattery: true, now: later), 0)
+
+        // iOS starts Moves again at most departures; the wait carries over.
+        let record = try XCTUnwrap(gate.record(madeUnder: "111", now: epoch))
+        let relaunched = PhotoRecentPassGate(restoring: record, madeUnder: "111", now: later)
+        XCTAssertEqual(relaunched.delayBeforeAttempt(trigger: .newFixes, savesBattery: true, now: later), 40 * 60)
     }
 
     // MARK: - Whose phone took it
