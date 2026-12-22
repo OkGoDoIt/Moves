@@ -200,18 +200,16 @@ What that record showed on Roger's phone (Dec 2026, builds 93–103):
 - Spotlight is sent only the stays that changed: `SpotlightIndexRecord` keeps what it last
   received for each stay. Up to build 110 one new stay re-donated all 23,000, about 50
   seconds of `searchd` at most openings.
-- A look for new photos is expensive: 22 seconds and 2.6 GB in `assetsd` for nine new
-  photos. Most of it is the asking. On Dec 22 the last three days alone (500 items) took 10
-  seconds, and those plus three months (10,000 items) 11 to 17, so a look asks PhotoKit
-  once and uses the answer twice; never split one question into several smaller ones. The
-  log has each look's timings ("answered in"). With Moves closed and
-  off the charger there is at most one an hour (`PhotoRecentPassGate`); opening Moves or
-  plugging in looks sooner. Any change to the library asks for a look, a screenshot too, so
-  a look reads the last days first and stops there when they hold no photo the last full
-  look did not weigh (105 of 235 looks in December). When it does go on, the weeks of
-  library around them are kept from look to look (`RecentLibraryRoll`) and brought up to
-  date from PhotoKit's list of changes. Once a week they are read in full, and the log says
-  whether what was kept matched ("same as kept").
+- Ask PhotoKit for photos by date and nothing else, and check the kind in code. Up to build
+  117 the fetch also said `mediaType == image OR mediaType == video`, which made `assetsd`
+  go through the whole library: 10 to 12 seconds for the last three days of 381,000 items
+  on Roger's phone, up to 2.6 GB a look, against 4 milliseconds by date alone (timed on the
+  phone, Dec 22). Time a new kind of fetch on the phone; the simulator's small library
+  hides this. With Moves closed and off the charger there is at most one look an hour
+  (`PhotoRecentPassGate`); opening Moves or plugging in looks sooner. Any change to the
+  library asks for a look, a screenshot too, so a look reads the last days first and stops
+  there when they hold no photo the last full look did not weigh (105 of 235 looks in
+  December). The log has each look's time.
 - Place names and addresses (`PlaceGeocodeBackfill`) are looked up newest first. Off the
   charger only the last two weeks are; the thousands of older spots photo history left are
   for the charger and the overnight task, which up to build 112 skipped addresses. Work

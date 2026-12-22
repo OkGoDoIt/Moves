@@ -840,53 +840,6 @@ final class PhotoHistoryImporterTests: XCTestCase {
         XCTAssertTrue(later.allSatisfy { ledger.contains(addedAt: $0.addedAt, number: $0.number) }, "A run that continues my counter is mine")
     }
 
-    /// Each look read three months of the library again, 20 seconds of work, to judge a few
-    /// photos. What is kept and brought up to date must be what a full read would give.
-    func testKeptLibraryRollMatchesAFullReadAfterChanges() throws {
-        let day: TimeInterval = 86_400
-        func entry(taken: Double, added: Double? = nil, number: Int) -> LibraryRollEntry {
-            LibraryRollEntry(
-                capturedAt: epoch.addingTimeInterval(taken * day), addedAt: epoch.addingTimeInterval((added ?? taken) * day),
-                number: number, isScreenshot: number % 5 == 0, place: PhotoPlace(latitude: 1, longitude: 2, accuracy: nil)
-            )
-        }
-        var library = Dictionary(uniqueKeysWithValues: (0..<60).map { ("p\($0)", entry(taken: Double($0), number: $0)) })
-        func fullRead(from start: Double) -> [String: LibraryRollEntry] {
-            library.filter { $0.value.capturedAt >= epoch.addingTimeInterval(start * day) }
-        }
-        var roll = RecentLibraryRoll(start: epoch, readInFullAt: epoch.addingTimeInterval(60 * day), token: Data("1".utf8), entries: fullRead(from: 0))
-
-        // Two days on: a new photo, one from long ago that a backup brought in, one from
-        // before the span, one deleted, and a recent one whose details have changed since.
-        let added = [
-            "new": entry(taken: 61, number: 61),
-            "late": entry(taken: 20.5, added: 61, number: 7_000),
-            "ancient": entry(taken: 0.5, added: 61, number: 7_001),
-        ]
-        library.merge(added) { $1 }
-        library["p30"] = nil
-        library["p59"] = entry(taken: 59, number: 9_999)
-        let start = epoch.addingTimeInterval(2 * day), now = epoch.addingTimeInterval(62 * day)
-        XCTAssertTrue(roll.covers(from: start, now: now))
-        let recentStart = now.addingTimeInterval(-RecentLibraryRoll.freshReach)
-        roll.update(
-            from: start, inserted: added, deleted: ["p30"],
-            recent: library.filter { $0.value.capturedAt >= recentStart }, since: recentStart, token: Data("2".utf8)
-        )
-        XCTAssertEqual(roll.entries, fullRead(from: 2))
-        XCTAssertEqual(roll.inOrder.map(\.capturedAt), roll.inOrder.map(\.capturedAt).sorted())
-
-        // It survives being written down, and is not used where it does not reach.
-        let file = FileManager.default.temporaryDirectory.appending(path: "roll-\(UUID().uuidString)/roll.plist")
-        addTeardownBlock { try? FileManager.default.removeItem(at: file.deletingLastPathComponent()) }
-        roll.save(to: file)
-        XCTAssertEqual(try XCTUnwrap(RecentLibraryRoll.load(from: file)), roll)
-        XCTAssertFalse(roll.covers(from: start.addingTimeInterval(-1), now: now), "it begins later")
-        XCTAssertFalse(roll.covers(from: start, now: epoch), "the clock was set back")
-        XCTAssertFalse(roll.isDueInFull(now: now))
-        XCTAssertTrue(roll.isDueInFull(now: epoch.addingTimeInterval(68 * day)))
-    }
-
     func testPhotoOriginFallsBackWhenTheLedgerCannotTell() {
         let added = epoch.addingTimeInterval(3)
         let photo = PhotoAssetDescriptor(
