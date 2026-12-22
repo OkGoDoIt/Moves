@@ -175,4 +175,26 @@ test store and 78 of Apple's sample pictures, 63 of them in six bursts at one st
 
 Not inspected: a small phone, and what the Photos search finds, since the simulator never
 finished indexing its library. Seen and left alone: started in landscape, the timeline
-showed the previous day's rows under today's heading until the phone was turned.
+showed the previous day's rows under today's heading until the phone was turned (fixed
+in the next record).
+
+## December 22 record: the day pager in landscape
+
+In landscape, the second day of the history opened with the first day's map and rows under
+its own heading. A history of two days hit it at every landscape launch; a longer one hit
+it when the phone was turned on its second day. Pages were first laid out as wide as the
+safe area (750 pt) and grew to the full screen (874 pt) after the pager stood on its day,
+which threw it back to the first page. Pages now get the full width from the first layout.
+Inspected on iPhone 17 (iOS 27.0) with synthetic stores of two, three, and six days whose
+stops are named after their day:
+
+| Flow | Before | After |
+|---|---|---|
+| Launch in landscape, two days (twice) | December 21 under "December 22" | Heading, map, and rows agree. |
+| Launch in landscape, three and six days | Agree | Agree. |
+| Landscape launch from a link to the second of six days | Not checked | Agree. |
+| Turn to landscape on the second of six days | First day's rows, empty map | Agree, and again back in portrait. |
+| Page in landscape: swipes, both arrows, Today | Not checked | Every day agrees; no page rests between days. |
+
+Not inspected: other phone sizes, iPad, larger text, and dark appearance; nothing in those
+layouts changed. Evidence is under `docs/qa/2026-12-22-landscape-pager/`.

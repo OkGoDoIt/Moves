@@ -376,24 +376,50 @@ struct ContentView: View {
     @State private var isPagerPositioned = false
     /// The page width is changing (rotation, a resize); positions reported meanwhile are not swipes.
     @State private var isPagerResizing = false
-    @State private var pagerWidth = 0
+    /// The width of the pager and of each page: the full screen, side safe areas included.
+    @State private var pagerWidth: CGFloat = 0
     @State private var pagerRest = PagerRest()
 
     /// Every calendar day, keyed by its stable day key. The set of pages never changes
     /// while a swipe is in flight, so the pager always settles on exactly one page.
+    ///
+    /// The width is measured before the pager exists and given to every page. Pages that
+    /// sized themselves to the scroll view were first as wide as the safe area and grew to
+    /// the full width once the pager stood on its day; in landscape that threw it back to
+    /// the first page whenever the selected day was the second.
     private var dayPager: some View {
-        ScrollViewReader { proxy in
-            dayPagerScrollView
-                .onScrollPhaseChange { _, phase in
-                    isPagerMoving = phase != .idle
-                    if phase == .idle {
-                        // A swipe interrupted part-way (a redraw landing mid-swipe) can leave
-                        // the pager resting between two days. It never stays there.
-                        if settlePagerIfBetweenPages(proxy) { return }
-                        commitPagerPosition()
-                        returnToTodayIfRequested()
-                    }
+        ZStack {
+            Color.clear
+            if pagerWidth > 0 {
+                ScrollViewReader { proxy in
+                    dayPagerScrollView
+                        .onScrollPhaseChange { _, phase in
+                            isPagerMoving = phase != .idle
+                            if phase == .idle {
+                                // A swipe interrupted part-way (a redraw landing mid-swipe) can
+                                // leave the pager resting between two days. It never stays there.
+                                if settlePagerIfBetweenPages(proxy) { return }
+                                commitPagerPosition()
+                                returnToTodayIfRequested()
+                            }
+                        }
                 }
+            }
+        }
+        // Rotation changes the page width while the scroll offset stays where it was, so
+        // the pager came to rest between pages (or on a neighbor) and that position was
+        // adopted as a swipe. The selected day wins: re-place the pager on it.
+        .onGeometryChange(for: CGFloat.self) { proxy in
+            proxy.size.width + proxy.safeAreaInsets.leading + proxy.safeAreaInsets.trailing
+        } action: { width in
+            guard width != pagerWidth else { return }
+            // Positions reported while the old pager goes away are not swipes.
+            isPagerResizing = true
+            pagerWidth = width
+            Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(400))
+                isPagerResizing = false
+            }
         }
     }
 
@@ -442,7 +468,7 @@ struct ContentView: View {
                             isActive: day.dayKey == selectedDayKey
                         )
                     }
-                    .containerRelativeFrame(.horizontal)
+                    .frame(width: pagerWidth)
                     .id(day.dayKey)
                 }
             }
@@ -467,30 +493,14 @@ struct ContentView: View {
         // pages, and the rebuilt pager starts on the selected day.
         .id("\(dayTimelines.first?.dayKey ?? "")|\(pagerWidth)")
         .onAppear { syncPagerToSelection(animated: false) }
-        // Aligned to pages rather than paging by the scroll view's width: in landscape the
-        // pages are narrower than the scroll view by the side safe areas, so paging by
-        // width drifted further between pages with every swipe.
+        // Aligned to pages rather than paging by the scroll view's width, which drifted
+        // between pages in landscape.
         .scrollTargetBehavior(.viewAligned(limitBehavior: .alwaysByOne))
         .scrollPosition(id: $pagerDayKey, anchor: .center)
         .scrollIndicators(.hidden)
         .onChange(of: pagerDayKey) { _, _ in
             // The position can arrive just after the pager reports that it is idle.
             if !isPagerMoving { commitPagerPosition() }
-        }
-        // Rotation changes the page width while the scroll offset stays where it was, so
-        // the pager came to rest between pages (or on a neighbor) and that position was
-        // adopted as a swipe. The selected day wins: re-place the pager on it.
-        .onGeometryChange(for: Int.self) { proxy in
-            Int(proxy.size.width.rounded())
-        } action: { width in
-            guard width != pagerWidth else { return }
-            // Positions reported while the old pager goes away are not swipes.
-            isPagerResizing = true
-            pagerWidth = width
-            Task { @MainActor in
-                try? await Task.sleep(for: .milliseconds(400))
-                isPagerResizing = false
-            }
         }
     }
 
