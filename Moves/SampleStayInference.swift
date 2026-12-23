@@ -41,7 +41,8 @@ struct SampleStay: Equatable {
 ///
 /// Fixes worse than `maximumHorizontalAccuracy`, and single fixes that jump
 /// away and straight back, are dropped before clustering so one bad visit
-/// callback cannot punch a hole in a real stop.
+/// callback cannot punch a hole in a real stop. So are vague fixes a few hundred
+/// metres off between two precise ones at the same spot (`vagueJumps`).
 enum SampleStayInference {
     struct Configuration: Sendable, Equatable {
         /// Fixes inside this distance of the running centre belong to the stop.
@@ -62,6 +63,17 @@ enum SampleStayInference {
         var spikeDistance: CLLocationDistance = 1_500
         /// Neighbours closer than this count as "the same place" for spike rejection.
         var spikeNeighborDistance: CLLocationDistance = 350
+        /// A shorter jump is dropped only when it is this far out...
+        var jumpDistance: CLLocationDistance = 100
+        /// ...from two fixes this close together...
+        var jumpNeighborDistance: CLLocationDistance = 35
+        /// ...and this precise...
+        var jumpNeighborAccuracy: CLLocationDistance = 20
+        /// ...is this many times vaguer than they are...
+        var jumpAccuracyRatio = 2.0
+        /// ...and came and went within this time, one way faster than a walk.
+        var jumpMaximumSpan: TimeInterval = 10 * 60
+        var jumpMinimumSpeed: CLLocationSpeed = 1.5
 
         init() {}
     }
@@ -113,7 +125,69 @@ enum SampleStayInference {
             }
             kept.append(point)
         }
-        return kept
+        let jumps = vagueJumps(in: kept, configuration: configuration)
+        return jumps.isEmpty ? kept : kept.indices.filter { !jumps.contains($0) }.map { kept[$0] }
+    }
+
+    /// Which of `points`, sorted by time, are one or two vague fixes a few hundred metres
+    /// off between two precise fixes at the same spot.
+    ///
+    /// Indoors iOS can place the phone at a Wi-Fi network down the street for a moment. It
+    /// is far under `spikeDistance`, yet it splits the stop and adds the way there and back
+    /// as a trip. A real errand that short leaves many fixes, or precise ones.
+    static func vagueJumps(
+        in points: [LocationLogPoint],
+        configuration: Configuration = Configuration()
+    ) -> Set<Int> {
+        var jumps: Set<Int> = []
+        var previous = 0
+        var index = 1
+        while index < points.count - 1 {
+            let length = (1...2).first { length in
+                index + length < points.count && isVagueJump(
+                    points[index..<index + length],
+                    from: points[previous],
+                    to: points[index + length],
+                    configuration: configuration
+                )
+            }
+            if let length {
+                jumps.formUnion(index..<index + length)
+                index += length
+            } else {
+                previous = index
+                index += 1
+            }
+        }
+        return jumps
+    }
+
+    private static func isVagueJump(
+        _ jump: ArraySlice<LocationLogPoint>,
+        from previous: LocationLogPoint,
+        to next: LocationLogPoint,
+        configuration: Configuration
+    ) -> Bool {
+        guard let first = jump.first, let last = jump.last,
+              let before = previous.horizontalAccuracy, let after = next.horizontalAccuracy,
+              max(before, after) <= configuration.jumpNeighborAccuracy,
+              next.timestamp.timeIntervalSince(previous.timestamp) <= configuration.jumpMaximumSpan,
+              previous.distance(to: next) <= configuration.jumpNeighborDistance
+        else { return false }
+
+        let vague = configuration.jumpAccuracyRatio * max(before, after, 1)
+        var farthest: CLLocationDistance = 0
+        for point in jump {
+            let away = min(point.distance(to: previous), point.distance(to: next))
+            guard let accuracy = point.horizontalAccuracy, accuracy >= vague,
+                  away > 2 * configuration.jumpNeighborDistance
+            else { return false }
+            farthest = max(farthest, away)
+        }
+        // Nobody strolled there and back: one of the two ways was quicker than a walk.
+        let out = previous.distance(to: first) / max(first.timestamp.timeIntervalSince(previous.timestamp), 1)
+        let back = last.distance(to: next) / max(next.timestamp.timeIntervalSince(last.timestamp), 1)
+        return farthest >= configuration.jumpDistance && max(out, back) >= configuration.jumpMinimumSpeed
     }
 
     /// Stops implied by `points`. `now` decides whether the trailing stop is still open.
@@ -231,10 +305,14 @@ enum TravelEvidence {
     /// back is taken as the person sets off; dropped as travel, it would leave the silence
     /// without the nearby fix that makes it a stop.
     static let silenceBeforeDeparture: TimeInterval = 10 * 60
+    /// A shorter silence, past `maximumWindow`, says the same when the fix after it is this
+    /// close to the one before: the phone was still there when the person set off.
+    static let sameSpotDistance: CLLocationDistance = 35
 
     /// `points` without the fixes taken while moving: those whose next minute of fixes
     /// moved at least `movingDisplacement`, or whose previous minute did. Sparse fixes stay,
-    /// and so does the first fix after `silenceBeforeDeparture`.
+    /// and so does the first fix after `silenceBeforeDeparture`, or after a shorter silence
+    /// at the same spot.
     static func stationary(_ points: [LocationLogPoint]) -> [LocationLogPoint] {
         guard points.count >= 3 else { return points }
         var moving = [Bool](repeating: false, count: points.count)
@@ -250,9 +328,12 @@ enum TravelEvidence {
                 for marked in index..<ahead { moving[marked] = true }
             }
         }
-        for index in points.indices.dropFirst()
-        where points[index].timestamp.timeIntervalSince(points[index - 1].timestamp) >= silenceBeforeDeparture {
-            moving[index] = false
+        for index in points.indices.dropFirst() where moving[index] {
+            let silence = points[index].timestamp.timeIntervalSince(points[index - 1].timestamp)
+            if silence >= silenceBeforeDeparture
+                || (silence > maximumWindow && points[index].distance(to: points[index - 1]) <= sameSpotDistance) {
+                moving[index] = false
+            }
         }
         return points.indices.filter { !moving[$0] }.map { points[$0] }
     }

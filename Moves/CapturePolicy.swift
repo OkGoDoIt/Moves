@@ -328,6 +328,13 @@ enum CapturePolicy {
         static let settleMaximumStillDuration: TimeInterval = 10 * 60
         /// A motion-started session that never left the settle radius ends this soon.
         static let falseStartDuration: TimeInterval = 2 * 60
+        /// iOS can report leaving the circle on one bad Wi-Fi fix. When a fix at least this
+        /// good...
+        static let neverLeftAccuracy: CLLocationAccuracy = 20
+        /// ...puts the phone back at the settled point within this long of "leaving"...
+        static let neverLeftReturnWindow: TimeInterval = 2 * 60
+        /// ...and it stays there this long without motion, nobody left.
+        static let neverLeftDuration: TimeInterval = 60
         /// After a false start, motion alone does not restart capture for this long...
         static let motionRetriggerCooldown: TimeInterval = 5 * 60
         /// ...doubling with each false alarm in a row (pacing at home all day), up to this.
@@ -725,12 +732,14 @@ struct CaptureSettleDetector: Sendable {
         case falseStart
         /// Moving about for a long while without leaving a building-sized circle.
         case wanderedInPlace
+        /// iOS said the person left, and good fixes show them where they settled.
+        case neverLeft
 
         /// Motion kept saying "moving" while the person went nowhere.
         var isMotionFalseAlarm: Bool {
             switch self {
             case .falseStart, .stillTooLong, .wanderedInPlace: return true
-            case .stillWithoutMotion: return false
+            case .stillWithoutMotion, .neverLeft: return false
             }
         }
     }
@@ -821,6 +830,9 @@ struct CaptureStateMachine: Sendable {
     private(set) var detector = CaptureSettleDetector()
     private(set) var movingStartedBy: Trigger?
     private(set) var movingSince: Date?
+    /// Since when good fixes have put the phone back at the settled point, after a
+    /// departure only the location system saw.
+    private var backAtStopSince: Date?
     private(set) var motionTriggersSuppressedUntil: Date?
     /// Settles in a row where motion said "moving" and the person went nowhere.
     private(set) var motionFalseAlarms = 0
@@ -878,6 +890,7 @@ struct CaptureStateMachine: Sendable {
 
     mutating func handleMotion(_ state: CaptureMotionState, now: Date) -> Transition {
         motion = state
+        if state.isMoving { backAtStopSince = nil }
         guard phase == .settled, state.isMoving else { return .none }
         if let until = motionTriggersSuppressedUntil, now < until { return .none }
         return startMoving(.motionActivity, now: now)
@@ -898,6 +911,7 @@ struct CaptureStateMachine: Sendable {
     /// The system clock jumped. Timers restart from now; where the person is stays known.
     mutating func clockDidChange(now: Date) {
         detector.restartClock(at: now)
+        backAtStopSince = nil
         if let movingSince, movingSince > now { self.movingSince = now }
         if let until = motionTriggersSuppressedUntil,
            until.timeIntervalSince(now) > CapturePolicy.Tuning.motionRetriggerMaximumCooldown {
@@ -923,6 +937,7 @@ struct CaptureStateMachine: Sendable {
             return .none
         case .moving:
             detector.observe(location)
+            if neverLeft(location) { return settle(.neverLeft, now: now) }
             return tick(now: now)
         case .settled:
             // An old fix far from here is the last trip, not a new one.
@@ -944,6 +959,29 @@ struct CaptureStateMachine: Sendable {
         }
     }
 
+    /// Whether `location` completes a minute of good fixes at the settled point right after
+    /// iOS said the person left it. Fixes too vague to tell (underground) decide nothing, so
+    /// a real departure without GPS is still followed for the full settle time.
+    private mutating func neverLeft(_ location: CLLocation) -> Bool {
+        guard let anchor = departureAnchor, let movingSince,
+              movingStartedBy != .motionActivity, movingStartedBy != .launch, !motion.isMoving,
+              location.timestamp >= movingSince,
+              (0...CapturePolicy.Tuning.neverLeftAccuracy).contains(location.horizontalAccuracy)
+        else { return false }
+        guard location.distance(from: anchor.location) <= CapturePolicy.Tuning.settleRadius else {
+            backAtStopSince = nil
+            return false
+        }
+        if let backAtStopSince {
+            return location.timestamp.timeIntervalSince(backAtStopSince) >= CapturePolicy.Tuning.neverLeftDuration
+        }
+        // Only straight after "leaving": coming home later is the end of a trip.
+        if location.timestamp.timeIntervalSince(movingSince) <= CapturePolicy.Tuning.neverLeftReturnWindow {
+            backAtStopSince = location.timestamp
+        }
+        return false
+    }
+
     /// Settle detection. Called on every fix and on a timer while following a trip.
     mutating func tick(now: Date) -> Transition {
         guard phase == .moving else { return .none }
@@ -952,7 +990,10 @@ struct CaptureStateMachine: Sendable {
             motion: motion,
             startedByMotion: movingStartedBy == .motionActivity
         ) else { return .none }
+        return settle(verdict, now: now)
+    }
 
+    private mutating func settle(_ verdict: CaptureSettleDetector.Verdict, now: Date) -> Transition {
         if verdict.isMotionFalseAlarm {
             // Pacing, fidgeting, or wandering a building: motion will say "walking" again
             // in a moment. Region exits, significant changes, and visits still count.
@@ -962,7 +1003,8 @@ struct CaptureStateMachine: Sendable {
         } else if detector.hasDisplaced {
             motionFalseAlarms = 0
         }
-        if let anchor = detector.anchor {
+        // Someone who never left keeps the point they settled at.
+        if verdict != .neverLeft, let anchor = detector.anchor {
             departureAnchor = CaptureAnchor(anchor)
         }
         phase = .settled
@@ -986,6 +1028,7 @@ struct CaptureStateMachine: Sendable {
         phase = .moving
         movingStartedBy = trigger
         movingSince = now
+        backAtStopSince = nil
         detector.reset(at: now)
         return .startedMoving(trigger)
     }

@@ -2949,19 +2949,26 @@ final class SwiftDataTimelineRepository: TimelineRepository {
         let evidenceStart = inferenceStart.addingTimeInterval(-lookback)
         let evidenceEnd = now.addingTimeInterval(60)
         let historyPhotoSource = LocationSampleSource.photoLibrary.rawValue
-        let evidenceSamples = try modelContext.fetch(FetchDescriptor<LocationSample>(
+        var evidenceSamples = try modelContext.fetch(FetchDescriptor<LocationSample>(
             predicate: #Predicate {
                 $0.timestamp >= evidenceStart && $0.timestamp <= evidenceEnd && $0.sourceRawValue != historyPhotoSource
             },
             sortBy: [SortDescriptor(\.timestamp, order: .forward)]
         ))
-        let storedStart = evidenceSamples.firstIndex { $0.timestamp >= inferenceStart } ?? evidenceSamples.endIndex
-        let storedSamples = Array(evidenceSamples[storedStart...])
-        let evidencePoints = evidenceSamples.map { sample in
+        var evidencePoints = evidenceSamples.map { sample in
             let accuracy = sample.horizontalAccuracy
             return LocationLogPoint(latitude: sample.latitude, longitude: sample.longitude,
                                     horizontalAccuracy: accuracy >= 0 ? accuracy : nil, timestamp: sample.timestamp)
         }
+        // Left out here and not only when inferring stays: the boundary rules below would
+        // take a jump down the street for the person leaving, and cut the stop there.
+        let jumps = SampleStayInference.vagueJumps(in: evidencePoints, configuration: configuration)
+        if !jumps.isEmpty {
+            evidenceSamples = evidenceSamples.indices.filter { !jumps.contains($0) }.map { evidenceSamples[$0] }
+            evidencePoints = evidencePoints.indices.filter { !jumps.contains($0) }.map { evidencePoints[$0] }
+        }
+        let storedStart = evidenceSamples.firstIndex { $0.timestamp >= inferenceStart } ?? evidenceSamples.endIndex
+        let storedSamples = Array(evidenceSamples[storedStart...])
         let evidenceStays = SampleStayInference.stays(
             from: evidencePoints,
             now: now,

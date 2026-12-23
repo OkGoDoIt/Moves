@@ -458,6 +458,65 @@ final class CapturePolicyTests: XCTestCase {
         XCTAssertEqual(machine.departureAnchor, settledAt)
     }
 
+    /// Dec 22, 2026: twice in ten minutes one Wi-Fi fix 260 m away "left" the circle, and
+    /// GPS ran for 5 and then 20 minutes while the phone lay where it had settled.
+    func testADepartureThatGoodFixesContradictEndsWithinAMinute() {
+        var machine = settledMachine()
+        let settledAt = machine.departureAnchor
+        XCTAssertEqual(machine.handleWake(.regionExit, location: nil, now: start), .startedMoving(.regionExit))
+        _ = machine.handleFix(fix(metersEast: 262, at: start, accuracy: 46), now: start)
+
+        var settledAfter: TimeInterval?
+        for second in stride(from: 38.0, through: 240, by: 1) where settledAfter == nil {
+            let time = start.addingTimeInterval(second)
+            if case .settled(_, let verdict) = machine.handleFix(fix(metersEast: 4, at: time, accuracy: 5), now: time) {
+                XCTAssertEqual(verdict, .neverLeft)
+                settledAfter = second
+            }
+        }
+        XCTAssertEqual(settledAfter, 98)
+        XCTAssertEqual(machine.departureAnchor, settledAt, "Repeated false exits must not move the circle")
+        XCTAssertEqual(
+            machine.handleWake(.regionExit, location: nil, now: start.addingTimeInterval(120)),
+            .startedMoving(.regionExit),
+            "The next departure still counts"
+        )
+    }
+
+    func testRealDeparturesAreNotTakenForFalseOnes() {
+        // Good fixes at the settled point, then a drive away.
+        var drive = settledMachine()
+        _ = drive.handleWake(.regionExit, location: nil, now: start)
+        for second in stride(from: 5.0, through: 180, by: 5) {
+            let time = start.addingTimeInterval(second)
+            let east = second <= 40 ? 5 : (second - 40) * 12
+            XCTAssertEqual(drive.handleFix(fix(metersEast: east, at: time, accuracy: 6), now: time), CaptureStateMachine.Transition.none)
+        }
+        // Underground: nothing good enough to say where the phone is.
+        var train = settledMachine()
+        _ = train.handleWake(.regionExit, location: nil, now: start)
+        for second in stride(from: 5.0, through: 180, by: 5) {
+            let time = start.addingTimeInterval(second)
+            XCTAssertEqual(train.handleFix(fix(metersEast: 10, at: time, accuracy: 90), now: time), CaptureStateMachine.Transition.none)
+        }
+        // Walking about at the settled point is someone setting off.
+        var walk = settledMachine()
+        _ = walk.handleWake(.regionExit, location: nil, now: start)
+        _ = walk.handleMotion(.walking, now: start)
+        for second in stride(from: 5.0, through: 180, by: 5) {
+            let time = start.addingTimeInterval(second)
+            XCTAssertEqual(walk.handleFix(fix(metersEast: 10, at: time, accuracy: 6), now: time), CaptureStateMachine.Transition.none)
+        }
+        // Back from a short errand: the end of a trip, which takes the full settle time.
+        var errand = settledMachine()
+        _ = errand.handleWake(.regionExit, location: nil, now: start)
+        for second in stride(from: 5.0, through: 400, by: 5) {
+            let time = start.addingTimeInterval(second)
+            let east = second <= 200 ? 150 + second : 5
+            XCTAssertEqual(errand.handleFix(fix(metersEast: east, at: time, accuracy: 6), now: time), CaptureStateMachine.Transition.none)
+        }
+    }
+
     func testIndoorPacingIsAFalseStartAndBriefPausesMotionTriggers() {
         var machine = settledMachine()
         XCTAssertEqual(machine.handleMotion(.walking, now: start), .startedMoving(.motionActivity))

@@ -244,6 +244,15 @@ What that record showed on Roger's phone (Dec 2026, builds 93–103):
 - The capture policy itself was not the waste: on build 103 the sessions that looked like
   false starts were a real departure underground, where fixes are too poor to show movement.
   Do not shorten the settle times on that evidence.
+- iOS can report leaving the departure circle on one bad Wi-Fi fix a few hundred meters off
+  (Dec 22, twice in ten minutes, 20 seconds after settling). `CaptureStateMachine.neverLeft`
+  settles again after a minute of good fixes at the settled point; vague fixes never count,
+  so a real departure underground is still followed. Such exits were about 3% of GPS time in
+  two weeks. They mattered more to the timeline: the bad fixes drew a 1.5 km detour and hid
+  the stop. `SampleStayInference.vagueJumps` leaves them out of the stay rebuild (about 50
+  jumps in 194,000 stored fixes).
+- Copying the phone's store to the Mac and installing took about 0.5 Wh in nine minutes and
+  the display fell from 27% to 19%. Back up and install only while the phone is charging.
 - `Scripts/install-iphone.sh` builds the Debug configuration with the optimizer on.
 
 ## Store safety

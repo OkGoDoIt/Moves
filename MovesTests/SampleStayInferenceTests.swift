@@ -46,6 +46,56 @@ final class SampleStayInferenceTests: XCTestCase {
         XCTAssertNil(stays[0].departureDate)
     }
 
+    /// Dec 22, 2026, in metres from the stop: vague Wi-Fi fixes down the street split an
+    /// 18-minute stop and drew 1.5 km of walking that never happened.
+    func testVagueJumpsDownTheStreetDoNotSplitAStop() {
+        let start = Date(timeIntervalSince1970: 1_700_000_000)
+        let shop = CLLocationCoordinate2D(latitude: 10, longitude: 106)
+        let fixes: [(seconds: Double, east: Double, north: Double, accuracy: Double)] = [
+            (0, 0, 0, 3), (218, -124, -230, 46), (256, -5, 0, 5), (540, -134, -235, 25), (582, -3, 5, 5),
+            (727, -118, -240, 14), (987, -38, -85, 125), (1_110, -15, 6, 6)
+        ]
+        let points = fixes.map {
+            fix(offset(shop, north: $0.north, east: $0.east), at: start.addingTimeInterval($0.seconds), accuracy: $0.accuracy)
+        }
+
+        XCTAssertEqual(SampleStayInference.reliablePoints(from: points).map(\.horizontalAccuracy), [3, 5, 5, 6])
+        let stays = SampleStayInference.stays(from: points, now: start.addingTimeInterval(1_110))
+        XCTAssertEqual(stays.count, 1)
+        XCTAssertEqual(stays.first?.arrivalDate, start)
+        XCTAssertEqual(stays.first?.lastInsideDate, start.addingTimeInterval(1_110))
+
+        // With the walk there and the walk on: the first fix of the second walk is still
+        // at the stop, and says it lasted until then.
+        let walkThere = (1...20).map { step in
+            fix(offset(shop, north: -11 * Double(step), east: 0), at: start.addingTimeInterval(-7 * Double(step)), accuracy: 5)
+        }
+        let walkOn = (1...40).map { step in
+            fix(offset(shop, north: 6, east: -15 - 11 * Double(step)), at: start.addingTimeInterval(1_110 + 7 * Double(step)), accuracy: 4)
+        }
+        let whole = SampleStayInference.stays(from: walkThere + points + walkOn, now: start.addingTimeInterval(1_400))
+        XCTAssertEqual(whole.count, 1)
+        XCTAssertEqual(whole.first?.arrivalDate, start)
+        XCTAssertEqual(whole.first?.departureDate, start.addingTimeInterval(1_110))
+    }
+
+    func testAShortErrandIsNotTakenForAJump() {
+        let start = Date(timeIntervalSince1970: 1_700_000_000)
+        let home = CLLocationCoordinate2D(latitude: 10, longitude: 106)
+        func kept(away: [(seconds: Double, east: Double, accuracy: Double)], back: Double) -> Int {
+            SampleStayInference.reliablePoints(
+                from: [fix(home, at: start, accuracy: 5)]
+                    + away.map { fix(offset(home, north: 0, east: $0.east), at: start.addingTimeInterval($0.seconds), accuracy: $0.accuracy) }
+                    + [fix(home, at: start.addingTimeInterval(back), accuracy: 5)]
+            ).count
+        }
+        XCTAssertEqual(kept(away: [(120, 260, 6)], back: 240), 3, "A precise fix is where the phone was")
+        XCTAssertEqual(kept(away: [(240, 260, 30)], back: 480), 3, "At walking pace both ways")
+        XCTAssertEqual(kept(away: [(100, 260, 30)], back: 1_200), 3, "Gone for twenty minutes")
+        XCTAssertEqual(kept(away: [(40, 150, 30), (80, 260, 30), (120, 150, 30)], back: 160), 5, "Three fixes in a row")
+        XCTAssertEqual(kept(away: [(40, 260, 30)], back: 80), 2)
+    }
+
     func testPoorAccuracyFixesDoNotSplitAStay() {
         let start = Date(timeIntervalSince1970: 1_700_000_000)
         let home = CLLocationCoordinate2D(latitude: 10, longitude: 106)
