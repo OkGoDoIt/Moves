@@ -28,19 +28,23 @@ struct FlightFilmSettingsForm: View {
                     Text(FlightFilmCopyKey.lengthNow.text(["time": FlightFilmView.clock(model.duration)]))
                 }
             }
-            Section(FlightFilmCopyKey.sectionLabels.text()) {
+            Section {
                 picker(.placeNames, $model.options.placeNames) { $0.title }
                 if model.options.placeNames != .none {
                     toggle(.flags, $model.options.showsFlags)
                     toggle(.arrivalDates, $model.options.showsArrivalDates)
-                    toggle(.stopovers, $model.options.showsStopovers)
                 }
+                picker(.stopovers, $model.options.shortStops) { $0.title }
                 toggle(.countries, $model.options.lightsUpCountries)
                 toggle(.plane, $model.options.showsPlane)
                 if FlightFilmStyle.base(model.options.look).ground == .night {
                     toggle(.cityGlow, $model.options.showsCityGlow)
                 }
                 toggle(.groundGaps, $model.options.showsGroundGaps)
+            } header: {
+                Text(FlightFilmCopyKey.sectionLabels.text())
+            } footer: {
+                if model.options.shortStops == .visit { Text(FlightFilmCopyKey.stopoversFooter.text()) }
             }
             Section(FlightFilmCopyKey.sectionNumbers.text()) {
                 toggle(.titleToggle, $model.options.showsTitle)
@@ -258,6 +262,16 @@ extension FlightFilmOptions.PlaceNames {
         case .code: return FlightFilmCopyKey.placeNamesCode.text()
         case .both: return FlightFilmCopyKey.placeNamesBoth.text()
         case .none: return FlightFilmCopyKey.placeNamesNone.text()
+        }
+    }
+}
+
+extension FlightFilmOptions.ShortStops {
+    var title: String {
+        switch self {
+        case .hide: return FlightFilmCopyKey.stopoversHide.text()
+        case .label: return FlightFilmCopyKey.stopoversLabel.text()
+        case .visit: return FlightFilmCopyKey.stopoversVisit.text()
         }
     }
 }

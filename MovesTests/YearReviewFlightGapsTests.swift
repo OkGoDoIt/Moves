@@ -250,7 +250,8 @@ final class YearReviewFlightGapsTests: XCTestCase {
 
     /// Lists the flights of a store copy, year by year, for a look by eye. The copy and the
     /// list are private: name a folder outside the repository.
-    /// `TEST_RUNNER_MOVES_FLIGHTS_STORE=<default.store> TEST_RUNNER_MOVES_FLIGHTS_OUT=<folder>`
+    /// `TEST_RUNNER_MOVES_FLIGHTS_STORE=<default.store> TEST_RUNNER_MOVES_FLIGHTS_OUT=<folder>`,
+    /// and optionally `TEST_RUNNER_MOVES_FLIGHTS_LEDGER=<confirmations.json>`.
     func testListTheFlightsOfAStoreCopy() throws {
         let environment = ProcessInfo.processInfo.environment
         guard let path = environment["MOVES_FLIGHTS_STORE"], let out = environment["MOVES_FLIGHTS_OUT"],
@@ -283,6 +284,22 @@ final class YearReviewFlightGapsTests: XCTestCase {
                 let kind = gaps[candidate.id].map { $0.isCertain ? "WORKED OUT" : "maybe" } ?? "recorded"
                 lines.append("\(flight.departure.formatted(format)) \(flight.from.code ?? flight.from.name)-\(flight.to.code ?? flight.to.name) "
                     + "\(Int(flight.meters / 1000)) km \(kind) replaces \(gaps[candidate.id]?.replacedPartIDs.count ?? 0)")
+            }
+
+            // The same year with a file of confirmations, read as the app reads it.
+            let folder = URL(fileURLWithPath: out).appendingPathComponent("YearReview", isDirectory: true)
+            if let file = environment["MOVES_FLIGHTS_LEDGER"] {
+                try ConfirmedFlightStore.importLedger(at: URL(fileURLWithPath: file), directory: folder)
+            }
+            let ledger = ConfirmedFlightStore.flights(year: year, directory: folder)
+            guard !ledger.isEmpty else { continue }
+            let confirmed = YearReviewStatsBuilder.build(source: source, flights: ledger, answers: answers)
+            lines.append("-- with \(ledger.count) confirmations: \(confirmed.air.flights.count) flights, "
+                + "\(Int(confirmed.air.meters / 1000)) km, \(confirmed.confidence.ledgerOnlyFlightCount) not in the timeline, "
+                + "\(confirmed.confidence.uncheckedFlightCount) not in the confirmations")
+            for flight in confirmed.air.flights {
+                lines.append("\(flight.departure.formatted(format)) \(flight.from.code ?? "?")-\(flight.to.code ?? "?") "
+                    + "\(Int(flight.meters / 1000)) km \(flight.flightNumber ?? "-") \(flight.source)")
             }
         }
         try lines.joined(separator: "\n").write(

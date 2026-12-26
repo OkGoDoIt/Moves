@@ -109,6 +109,49 @@ final class FlightFilmTests: XCTestCase {
         XCTAssertEqual(plan.landings.map(\.countryCode), ["PT", "JP", "GB"])
     }
 
+    func testALayoverCountsOnlyWhenItIsMadeAVisit() throws {
+        // Lisbon, London for two hours, Tokyo, London overnight, Porto. The year in review
+        // counts no visit to the UK.
+        let flights = Array(try trip().dropLast())
+        func film(_ stops: FlightFilmOptions.ShortStops, counted: Set<String> = ["PT", "JP"]) throws -> FlightFilmPlan {
+            var options = FlightFilmOptions()
+            options.shortStops = stops
+            return try XCTUnwrap(FlightFilmPlan(flights: flights, year: 2025, countedCountries: counted, options: options))
+        }
+        for stops in [FlightFilmOptions.ShortStops.hide, .label] {
+            let plan = try film(stops)
+            XCTAssertEqual(plan.landings.map(\.countryCode), ["PT", "JP"], "\(stops)")
+            XCTAssertEqual(plan.legs.map(\.isPassedThrough), [true, false, true, false])
+            XCTAssertEqual(plan.readout(at: plan.duration).countries, 2)
+        }
+        let plan = try film(.visit)
+        XCTAssertEqual(plan.landings.map(\.countryCode), ["PT", "GB", "JP"], "Counted once, from the first landing")
+        XCTAssertEqual(plan.landings[1].time, plan.legs[0].end)
+        XCTAssertFalse(plan.legs.contains { $0.isPassedThrough })
+        XCTAssertEqual(plan.legs[0].stop, .layover, "Still known for what it is")
+        XCTAssertGreaterThan(plan.legs[0].hold, try self.plan().legs[0].hold, "Rests like any arrival")
+        XCTAssertEqual(plan.readout(at: plan.legs[0].start).countries, 1)
+        XCTAssertEqual(plan.readout(at: plan.legs[0].end).countries, 2)
+        XCTAssertEqual(plan.readout(at: plan.duration).countries, 3)
+        XCTAssertEqual(plan.readout(at: plan.duration).airports, 4, "Every airport was counted already")
+        // A stay the year in review leaves out stays out: only short stops get past it.
+        XCTAssertEqual(try self.plan().landings.count, 3)
+        XCTAssertEqual(try film(.visit, counted: ["PT"]).landings.map(\.countryCode), ["PT", "GB"])
+    }
+
+    func testTheOldLayoverSwitchIsRead() throws {
+        func stops(_ json: String) throws -> FlightFilmOptions.ShortStops {
+            try JSONDecoder().decode(FlightFilmOptions.self, from: Data(json.utf8)).shortStops
+        }
+        XCTAssertEqual(try stops("{}"), .label)
+        XCTAssertEqual(try stops(#"{"showsStopovers":true}"#), .label)
+        XCTAssertEqual(try stops(#"{"showsStopovers":false}"#), .hide)
+        XCTAssertEqual(try stops(#"{"showsStopovers":false,"shortStops":"visit"}"#), .visit)
+        var options = FlightFilmOptions()
+        options.shortStops = .visit
+        XCTAssertEqual(try JSONDecoder().decode(FlightFilmOptions.self, from: JSONEncoder().encode(options)), options)
+    }
+
     func testNumbersOnlyGoUp() throws {
         let plan = try plan()
         var last = plan.readout(at: 0)

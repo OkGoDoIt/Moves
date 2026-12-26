@@ -52,7 +52,7 @@ final class FlightFilmPainter {
         monthInitials = (0..<12).map { YearReviewFormat.monthInitial($0) }
 
         var stays: Set<Int> = [plan.legs[0].from]
-        for leg in plan.legs where !leg.stop.isShort { stays.insert(leg.to) }
+        for leg in plan.legs where !leg.isPassedThrough { stays.insert(leg.to) }
         stopOnlyPlaces = Set(plan.places.indices).subtracting(stays)
         block = Block(plan: plan, units: units)
         labelBottom = layout.wordsAtSide ? layout.labelBottom : min(block.top - 38 * layout.wordsScale, layout.height - 160)
@@ -269,8 +269,8 @@ final class FlightFilmPainter {
             let leaves = next.map { $0.start + 0.35 * hurry } ?? plan.duration + 1
             let alpha = M.step(leg.end - 0.18 * hurry, leg.end + 0.06 * hurry, time) * (1 - M.step(leaves, leaves + 0.25 * hurry, time))
             guard alpha > 0, isNew || !labelsOnlyNewPlaces else { continue }
-            let isShort = leg.kind == .flight && leg.stop.isShort
-            guard !isShort || plan.options.showsStopovers else { continue }
+            let isShort = leg.kind == .flight && leg.isPassedThrough
+            guard !isShort || plan.options.shortStops == .label else { continue }
             let note = isShort
                 ? (leg.stop == .layover ? FlightFilmCopyKey.layover : .stopover).text()
                 : self.note(forDay: leg.arrivalDay)
@@ -389,7 +389,7 @@ final class FlightFilmPainter {
     private func makeFinaleLabels() -> [FinaleLabel] {
         guard plan.options.placeNames != .none else { return [] }
         var visits: [Int: Int] = [plan.legs[0].from: 1]
-        for leg in plan.legs where leg.kind == .flight && !leg.stop.isShort { visits[leg.to, default: 0] += 1 }
+        for leg in plan.legs where leg.kind == .flight && !leg.isPassedThrough { visits[leg.to, default: 0] += 1 }
         let ranked = visits.sorted { $0.value != $1.value ? $0.value > $1.value : $0.key < $1.key }.map(\.key)
         let length = plan.duration - plan.finaleStart
         let cameras = [0.3, 0.55, 0.8, 1].map { plan.camera(at: plan.finaleStart + length * $0) }

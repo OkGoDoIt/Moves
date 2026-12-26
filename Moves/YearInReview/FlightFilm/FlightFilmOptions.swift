@@ -65,6 +65,17 @@ struct FlightFilmOptions: Codable, Equatable, Sendable {
         var id: String { rawValue }
     }
 
+    /// What a layover or stopover is in the video.
+    enum ShortStops: String, Codable, CaseIterable, Identifiable, Sendable {
+        case hide
+        /// Named as what it is; adds nothing to the countries.
+        case label
+        /// A visit like any other: its country counts, even where the year in review's own
+        /// rule for a visit leaves it out.
+        case visit
+        var id: String { rawValue }
+    }
+
     enum Quality: String, Codable, CaseIterable, Identifiable, Sendable {
         case hd, uhd
         var id: String { rawValue }
@@ -91,7 +102,7 @@ struct FlightFilmOptions: Codable, Equatable, Sendable {
     var showsYearBar = true
     var showsFlags = true
     var showsArrivalDates = true
-    var showsStopovers = true
+    var shortStops: ShortStops = .label
     var lightsUpCountries = true
     var showsMilestones = true
     var showsPlane = true
@@ -111,6 +122,8 @@ struct FlightFilmOptions: Codable, Equatable, Sendable {
     var framesPerSecond: Int { isSmooth ? 60 : 30 }
 
     init() {}
+
+    private enum OlderKeys: String, CodingKey { case showsStopovers }
 
     init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
@@ -134,7 +147,10 @@ struct FlightFilmOptions: Codable, Equatable, Sendable {
         showsYearBar = read(.showsYearBar, true)
         showsFlags = read(.showsFlags, true)
         showsArrivalDates = read(.showsArrivalDates, true)
-        showsStopovers = read(.showsStopovers, true)
+        // Up to build 121 this was a switch: on named them, off hid them.
+        let older = try? decoder.container(keyedBy: OlderKeys.self)
+        let named = (try? older?.decodeIfPresent(Bool.self, forKey: .showsStopovers)) ?? true
+        shortStops = read(.shortStops, named ? .label : .hide)
         lightsUpCountries = read(.lightsUpCountries, true)
         showsMilestones = read(.showsMilestones, true)
         showsPlane = read(.showsPlane, true)

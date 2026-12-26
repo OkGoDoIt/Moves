@@ -43,6 +43,9 @@ struct FlightFilmPlan: Sendable {
         var departureDay: Double
         var arrivalDay: Double
         var stop: Stop
+        /// A short stop the person does not count as a visit: a small label, or none, and
+        /// nothing added to the countries.
+        var isPassedThrough: Bool
         /// How many times this pair has been flown, this one included.
         var repetition: Int
         /// Top of the arc, in globe radii.
@@ -128,7 +131,8 @@ struct FlightFilmPlan: Sendable {
     // MARK: Building
 
     /// Nil when nothing is left to fly. `countedCountries` are the countries the year in
-    /// review counts; a landing anywhere else shows but adds nothing to the count.
+    /// review counts; a landing anywhere else shows but adds nothing to the count, unless it
+    /// is a short stop and `ShortStops.visit` is chosen.
     init?(
         flights: [YearReviewStats.Flight],
         year: Int,
@@ -173,7 +177,7 @@ struct FlightFilmPlan: Sendable {
                     let drawn = options.showsGroundGaps && gapMeters <= Self.longestGroundGapMeters
                     legs.append(Leg(kind: drawn ? .ground : .hidden, from: last.to, to: from, angle: gap, meters: 0,
                                     departureDay: departureDay, arrivalDay: departureDay,
-                                    stop: drawn ? .stay : .layover, repetition: 1, height: 0))
+                                    stop: drawn ? .stay : .layover, isPassedThrough: !drawn, repetition: 1, height: 0))
                 }
             }
             let arrival = flight.arrival ?? flight.departure.addingTimeInterval(flight.meters / 230 + 2_400)
@@ -197,7 +201,7 @@ struct FlightFilmPlan: Sendable {
                 kind: .flight, from: from, to: to, angle: angle, meters: max(flight.meters, 0),
                 departureDay: departureDay,
                 arrivalDay: max(departureDay, Self.day(of: arrival, year: year, zone: timeZone(flight.to), days: daysInYear)),
-                stop: stop, repetition: repetition,
+                stop: stop, isPassedThrough: stop.isShort && options.shortStops != .visit, repetition: repetition,
                 height: min((0.012 + 0.12 * pow(angle / 2, 1.2)) * lifted, 0.4)))
         }
 
@@ -213,7 +217,7 @@ struct FlightFilmPlan: Sendable {
             let base = 0.54 + pow(leg.angle / 2, 0.75)
             let isFirstVisit = seen.insert(leg.to).inserted
             legs[index].end = base * (leg.repetition > 1 ? 0.78 : 1) * factor
-            var hold = leg.stop.isShort ? 0.12 : (isFirstVisit ? 0.66 : 0.24)
+            var hold = leg.isPassedThrough ? 0.12 : (isFirstVisit ? 0.66 : 0.24)
             if index == legs.count - 1 { hold = 0.5 }
             legs[index].hold = hold * factor
             unscaled += legs[index].end + legs[index].hold
@@ -261,8 +265,9 @@ struct FlightFilmPlan: Sendable {
         if let home = places[legs[0].from].countryCode {
             landings.append(Landing(countryCode: home, time: max(opening - 0.6, 0), isHome: true, day: legs[0].departureDay))
         }
-        for leg in legs where leg.kind != .hidden && !leg.stop.isShort {
-            guard let code = places[leg.to].countryCode, counts(code),
+        for leg in legs where leg.kind != .hidden && !leg.isPassedThrough {
+            // A short stop made a visit counts without asking the year in review.
+            guard let code = places[leg.to].countryCode, leg.stop.isShort || counts(code),
                   !landings.contains(where: { $0.countryCode == code }) else { continue }
             landings.append(Landing(countryCode: code, time: leg.end, isHome: false, day: leg.arrivalDay))
         }
