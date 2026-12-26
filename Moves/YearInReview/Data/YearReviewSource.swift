@@ -18,6 +18,9 @@ struct YearReviewSource: Equatable, Sendable {
     /// Steps from Apple Health for the year, when the caller has them. They win over the
     /// step counts stored on trips, which only cover trips taken on foot.
     var healthSteps: HealthSteps?
+    /// Whether flights the timeline has no trip for may be worked out from the stays. Off
+    /// when the person told Moves never to recognize flights by itself.
+    var infersFlights = true
     /// The calendar every `dayStart` below was made on, and the one months, weekdays and
     /// the year's edges are read on. The phone's calendar when loaded from the store.
     var calendar: Calendar

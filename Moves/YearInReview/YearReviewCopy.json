@@ -47,6 +47,8 @@
   "option.boat": "Boat",
   "flight.unknownPlace": "Unknown",
   "flights.note.notInLedger": "Not in your confirmations",
+  "flights.note.inferred": "Worked out from where you were before and after",
+  "flights.note.possible": "This may have been a drive or a train",
   "question.tripGroup.elsewhere": "Elsewhere",
   "cover.kicker": "My {year}",
   "cover.title.line1": "Year in",

@@ -3,8 +3,8 @@ import Foundation
 
 /// Which flights the year counts, and which ones are worth asking about.
 ///
-/// The timeline knows a flight only as a fast, long trip; a ledger of airline
-/// confirmations knows the airports and the flight number but not what the phone saw.
+/// The timeline knows a flight only as a fast, long trip, or as a jump between two stays
+/// (`YearReviewFlightGaps`); a ledger of airline confirmations knows the airports and the flight number but not what the phone saw.
 /// When a ledger is there it is the better record: its flights are the ones counted, and
 /// a recorded flight that matches none of them is asked about instead of counted.
 struct YearReviewFlightResolution {
@@ -43,7 +43,8 @@ enum YearReviewFlights {
     }
 
     static func resolve(
-        planeParts: [YearReviewSource.Part],
+        planeParts recorded: [YearReviewSource.Part],
+        inferred: [YearReviewInferredFlight] = [],
         ledger: [ConfirmedFlight],
         year: Int,
         answers: YearReviewAnswers,
@@ -52,6 +53,7 @@ enum YearReviewFlights {
     ) -> YearReviewFlightResolution {
         let entries = ledgerEntries(ledger, year: year, now: now, airports: airports)
         let usesLedger = !entries.isEmpty
+        let planeParts = recorded + inferred.map(\.part)
         var result = YearReviewFlightResolution()
         result.usesLedger = usesLedger
 
@@ -77,7 +79,10 @@ enum YearReviewFlights {
             let id = candidateID(for: part)
             let answer = answers.flights[id]
             let vouched = part.isConfirmed
-            let countedByDefault = usesLedger ? vouched : true
+            let gap = index >= recorded.count ? inferred[index - recorded.count] : nil
+            // With confirmations at hand, a jump that may have been a drive was one.
+            if usesLedger, gap?.isCertain == false, answer != true { continue }
+            let countedByDefault = usesLedger ? vouched : gap?.isCertain ?? true
             let isCounted = answer ?? countedByDefault
             let source: YearReviewStats.FlightSource = (answer == true || vouched) ? .confirmedByPerson : .inferred
             let flight = timelineFlight(part, id: id, source: source, airports: airports)
@@ -86,13 +91,14 @@ enum YearReviewFlights {
                 id: id,
                 flight: flight,
                 countedByDefault: countedByDefault,
-                note: usesLedger ? YearReviewDataCopy.notInLedgerNote : nil
+                note: usesLedger ? YearReviewDataCopy.notInLedgerNote
+                    : gap.map { $0.isCertain ? YearReviewDataCopy.inferredFlightNote : YearReviewDataCopy.possibleFlightNote }
             ))
             if isCounted {
                 result.counted.append(.init(flight: flight, seconds: max(part.duration, 0)))
             }
             if !vouched {
-                if answer == nil { result.uncheckedCount += 1 }
+                if answer == nil, isCounted || usesLedger { result.uncheckedCount += 1 }
                 doubtedMeters += flight.meters
                 if !isCounted { uncountedDoubtedMeters += flight.meters }
             }

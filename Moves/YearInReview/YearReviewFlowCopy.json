@@ -54,7 +54,7 @@
   "flow.example.detail": "{distance} · {time}",
 
   "flow.question.flights.title": "Are these your flights?",
-  "flow.question.flights.body": "Switch off anything that wasn't a flight you took.",
+  "flow.question.flights.body": "Leave on the flights you took, and switch off anything else.",
   "flow.question.flights.toggle": "Count {route}",
   "flow.question.flights.summary.none": "No flights from this list will be counted.",
   "flow.question.flights.summary.one": "1 flight will be counted: {distance}.",

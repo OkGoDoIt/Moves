@@ -103,6 +103,14 @@ enum YearReviewDataCopy {
     static var notInLedgerNote: String {
         text("flights.note.notInLedger", fallback: "Not in your confirmations")
     }
+
+    static var inferredFlightNote: String {
+        text("flights.note.inferred", fallback: "Worked out from where you were before and after")
+    }
+
+    static var possibleFlightNote: String {
+        text("flights.note.possible", fallback: "This may have been a drive or a train")
+    }
 }
 
 /// The year's trips read once, with what the answers make of each.
@@ -141,10 +149,17 @@ struct YearReviewAnalysis {
     /// The year before over the same dates: all of it once the year is over, up to
     /// today's date a year ago while it is in progress (as Insights compares).
     let previousParts: [YearReviewSource.Part]
+    /// The year's flights the timeline recorded, and the ones it has no flight for
+    /// (`YearReviewFlightGaps`).
     let planeParts: [YearReviewSource.Part]
+    let inferredFlights: [YearReviewInferredFlight]
+    /// Flights of the year before over the same dates, both kinds.
+    let previousFlightMeters: Double
     let ground: [GroundPart]
+    /// Ground distance of the year before over the same dates, before any answer.
+    let previousRawGroundMeters: Double
 
-    init(source: YearReviewSource, answers: YearReviewAnswers, now: Date) {
+    init(source: YearReviewSource, answers: YearReviewAnswers, now: Date, airports: AirportIndex?) {
         let calendar = source.calendar
         let year = source.year
         self.year = year
@@ -164,15 +179,30 @@ struct YearReviewAnalysis {
            let yearAgo = calendar.date(byAdding: .year, value: -1, to: calendar.startOfDay(for: now)) {
             cutoff = calendar.date(byAdding: .day, value: 1, to: yearAgo)
         }
-        previousParts = ordered.filter { part in
+        func isInYearBefore(_ part: YearReviewSource.Part) -> Bool {
             guard calendar.component(.year, from: part.dayStart) == year - 1 else { return false }
             if let cutoff { return part.dayStart < cutoff }
             return true
         }
+        let previousParts = ordered.filter(isInYearBefore)
+        self.previousParts = previousParts
+
+        let missing = YearReviewFlightGaps.flights(in: source, airports: airports)
+        inferredFlights = missing.filter { calendar.component(.year, from: $0.part.dayStart) == year }
+        // A trip that was really a flight is not ground travel, unless the person says the
+        // flight did not happen.
+        let flown = Set(missing.filter { flight in
+            answers.flights[YearReviewFlights.candidateID(for: flight.part)] ?? flight.isCertain
+        }.flatMap(\.replacedPartIDs))
 
         planeParts = yearParts.filter(\.isFlight)
-        ground = yearParts.filter { !$0.isFlight }.map { part in
+        ground = yearParts.filter { !$0.isFlight && !flown.contains($0.id) }.map { part in
             Self.groundPart(part, year: year, answers: answers)
+        }
+        previousFlightMeters = previousParts.reduce(0) { $0 + ($1.isFlight ? max($1.meters, 0) : 0) }
+            + missing.reduce(0) { $0 + ($1.isCertain && isInYearBefore($1.part) ? $1.part.meters : 0) }
+        previousRawGroundMeters = previousParts.reduce(0) {
+            $0 + ($1.isFlight || flown.contains($1.id) ? 0 : max($1.meters, 0))
         }
     }
 
@@ -252,11 +282,6 @@ struct YearReviewAnalysis {
 
     var rawGroundSeconds: TimeInterval {
         ground.reduce(0) { $0 + max($1.part.duration, 0) }
-    }
-
-    /// Ground distance of the year before over the same dates, before any answer.
-    var previousRawGroundMeters: Double {
-        previousParts.reduce(0) { $0 + ($1.isFlight ? 0 : max($1.meters, 0)) }
     }
 
     /// Whether the year before has any trip at all in the span compared.

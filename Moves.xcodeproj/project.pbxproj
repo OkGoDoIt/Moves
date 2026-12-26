@@ -279,6 +279,8 @@
 		FC00000130C0000100000013 /* YearReviewAnalysis.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC00000130C0000100000012 /* YearReviewAnalysis.swift */; };
 		FC00000130C0000100000015 /* YearReviewEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC00000130C0000100000014 /* YearReviewEngine.swift */; };
 		FC00000130C0000100000017 /* YearReviewFlights.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC00000130C0000100000016 /* YearReviewFlights.swift */; };
+		FC00000140C0000100000029 /* YearReviewFlightGaps.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC00000140C0000100000028 /* YearReviewFlightGaps.swift */; };
+		FC00000140C000010000002B /* YearReviewFlightGapsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC00000140C000010000002A /* YearReviewFlightGapsTests.swift */; };
 		FC00000130C0000100000019 /* YearReviewQuestions.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC00000130C0000100000018 /* YearReviewQuestions.swift */; };
 		FC00000130C000010000001B /* YearReviewRegions.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC00000130C000010000001A /* YearReviewRegions.swift */; };
 		FC00000130C000010000001D /* YearReviewSource.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC00000130C000010000001C /* YearReviewSource.swift */; };
@@ -708,6 +710,8 @@
 		FC00000130C0000100000010 /* Airports.tsv */ = {isa = PBXFileReference; lastKnownFileType = text; path = "Airports.tsv"; sourceTree = "<group>"; };
 		FC00000130C0000100000012 /* YearReviewAnalysis.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "YearReviewAnalysis.swift"; sourceTree = "<group>"; };
 		FC00000130C0000100000014 /* YearReviewEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "YearReviewEngine.swift"; sourceTree = "<group>"; };
+		FC00000140C0000100000028 /* YearReviewFlightGaps.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "YearReviewFlightGaps.swift"; sourceTree = "<group>"; };
+		FC00000140C000010000002A /* YearReviewFlightGapsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = YearReviewFlightGapsTests.swift; sourceTree = "<group>"; };
 		FC00000130C0000100000016 /* YearReviewFlights.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "YearReviewFlights.swift"; sourceTree = "<group>"; };
 		FC00000130C0000100000018 /* YearReviewQuestions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "YearReviewQuestions.swift"; sourceTree = "<group>"; };
 		FC00000130C000010000001A /* YearReviewRegions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "YearReviewRegions.swift"; sourceTree = "<group>"; };
@@ -1099,6 +1103,7 @@
 				F8000001308000010000000C /* SearchQueryParserTests.swift */,
 				F90000013090000100000008 /* NamedTripTests.swift */,
 				FC00000130C000010000007B /* YearReviewCopyTests.swift */,
+				FC00000140C000010000002A /* YearReviewFlightGapsTests.swift */,
 				FC00000130C000010000007D /* YearReviewFlightsTests.swift */,
 				FC00000130C000010000007F /* YearReviewFlowTests.swift */,
 				FC00000140C0000100000026 /* FlightFilmTests.swift */,
@@ -1311,6 +1316,7 @@
 				FC00000130C0000100000010 /* Airports.tsv */,
 				FC00000130C0000100000012 /* YearReviewAnalysis.swift */,
 				FC00000130C0000100000014 /* YearReviewEngine.swift */,
+				FC00000140C0000100000028 /* YearReviewFlightGaps.swift */,
 				FC00000130C0000100000016 /* YearReviewFlights.swift */,
 				FC00000130C0000100000018 /* YearReviewQuestions.swift */,
 				FC00000130C000010000001A /* YearReviewRegions.swift */,
@@ -1839,6 +1845,7 @@
 				FC00000130C000010000000F /* AirportIndex.swift in Sources */,
 				FC00000130C0000100000013 /* YearReviewAnalysis.swift in Sources */,
 				FC00000130C0000100000015 /* YearReviewEngine.swift in Sources */,
+				FC00000140C0000100000029 /* YearReviewFlightGaps.swift in Sources */,
 				FC00000130C0000100000017 /* YearReviewFlights.swift in Sources */,
 				FC00000130C0000100000019 /* YearReviewQuestions.swift in Sources */,
 				FC00000130C000010000001B /* YearReviewRegions.swift in Sources */,
@@ -2001,6 +2008,7 @@
 				F8000001308000010000000D /* SearchQueryParserTests.swift in Sources */,
 				F90000013090000100000009 /* NamedTripTests.swift in Sources */,
 				FC00000130C000010000007C /* YearReviewCopyTests.swift in Sources */,
+				FC00000140C000010000002B /* YearReviewFlightGapsTests.swift in Sources */,
 				FC00000130C000010000007E /* YearReviewFlightsTests.swift in Sources */,
 				FC00000130C0000100000080 /* YearReviewFlowTests.swift in Sources */,
 				FC00000140C0000100000027 /* FlightFilmTests.swift in Sources */,

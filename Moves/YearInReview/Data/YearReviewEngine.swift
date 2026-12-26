@@ -62,6 +62,7 @@ enum YearReviewSourceLoader {
         calendar: Calendar = .current
     ) throws -> YearReviewSource {
         var source = YearReviewSource(year: year, calendar: calendar)
+        source.infersFlights = AutomaticTransportModes.load().allows(.plane)
         guard let yearStart = calendar.date(from: DateComponents(year: year, month: 1, day: 1)),
               let previousStart = calendar.date(from: DateComponents(year: year - 1, month: 1, day: 1)),
               let yearEnd = calendar.date(from: DateComponents(year: year + 1, month: 1, day: 1)) else {

@@ -9,7 +9,8 @@ import Foundation
 /// unsure in four ways that matter:
 ///
 /// 1. Flights. A flight is found from speed and distance alone, and one long flight can be
-///    a third of the year's distance. One screen, every recorded flight a switch. With a
+///    a third of the year's distance. One screen, every flight Moves found a switch, and
+///    the jumps that may have been a drive or a train offered switched off. With a
 ///    ledger of confirmations only the flights it does not hold are in doubt, so the
 ///    impact is the distance nobody has checked over all air distance.
 ///
@@ -40,9 +41,10 @@ enum YearReviewQuestionBuilder {
         now: Date = .now,
         airports: AirportIndex? = AirportIndex.bundled
     ) -> [YearReviewQuestion] {
-        let analysis = YearReviewAnalysis(source: source, answers: answers, now: now)
+        let analysis = YearReviewAnalysis(source: source, answers: answers, now: now, airports: airports)
         let resolution = YearReviewFlights.resolve(
             planeParts: analysis.planeParts,
+            inferred: analysis.inferredFlights,
             ledger: flights,
             year: source.year,
             answers: answers,

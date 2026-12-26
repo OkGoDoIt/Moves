@@ -65,6 +65,8 @@ enum YearReviewCopyKey: String, CaseIterable, Sendable {
     // data: names the data layer gives a flight's end, a flight candidate, and a trip group
     case flightUnknownPlace = "flight.unknownPlace"
     case flightsNoteNotInLedger = "flights.note.notInLedger"
+    case flightsNoteInferred = "flights.note.inferred"
+    case flightsNotePossible = "flights.note.possible"
     case questionTripGroupElsewhere = "question.tripGroup.elsewhere"
 
     // cover

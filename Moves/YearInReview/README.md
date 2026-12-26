@@ -51,6 +51,15 @@ December 2026 against the scrapbook mockups and a copy of Roger's own history.
 - Confirmed flights come from a JSON file made outside the app (`{"flights":[{"date":
   "2026-03-14","flight":"XX 12","from":"SFO","to":"NRT","depart_local":…,"status":"flown"}]}`).
   A person's real ledger is private and must never be committed here.
+- **Flights the timeline has no trip for** are worked out from the stays on both sides of
+  the gap (`Data/YearReviewFlightGaps.swift`; why and when is at the top of the file).
+  Photo-built history stores a flight only when its average speed over the whole silence
+  between two photos is a flight's, so a long flight with a quiet day at one end was
+  missing: 8 of 26 in 2026. They count, are asked about in "Are these your flights?", and
+  take a confirmation, like recorded ones. A jump that may have been a drive or a train is
+  offered switched off. Air totals, the flight count, and the flight video include them;
+  Insights and the active days stay with what the timeline recorded. To look at the
+  flights of a store copy year by year: `YearReviewFlightGapsTests.testListTheFlightsOfAStoreCopy`.
 
 ## Video
 

@@ -23,9 +23,10 @@ enum YearReviewStatsBuilder {
     ) -> YearReviewStats {
         let calendar = source.calendar
         let year = source.year
-        let analysis = YearReviewAnalysis(source: source, answers: answers, now: now)
+        let analysis = YearReviewAnalysis(source: source, answers: answers, now: now, airports: airports)
         let resolution = YearReviewFlights.resolve(
             planeParts: analysis.planeParts,
+            inferred: analysis.inferredFlights,
             ledger: flights,
             year: year,
             answers: answers,
@@ -108,9 +109,10 @@ enum YearReviewStatsBuilder {
         }
         var airDelta: Double?
         if !resolution.usesLedger {
-            let recorded = analysis.planeParts.reduce(0.0) { $0 + max($1.meters, 0) }
-            let before = analysis.previousParts.reduce(0.0) { $0 + ($1.isFlight ? max($1.meters, 0) : 0) }
-            if before > 0 { airDelta = (recorded - before) / before }
+            let found = analysis.planeParts.reduce(0.0) { $0 + max($1.meters, 0) }
+                + analysis.inferredFlights.reduce(0.0) { $0 + ($1.isCertain ? $1.part.meters : 0) }
+            let before = analysis.previousFlightMeters
+            if before > 0 { airDelta = (found - before) / before }
         }
 
         let identifiedMeters = max(groundMeters - unidentifiedMeters, 0)
