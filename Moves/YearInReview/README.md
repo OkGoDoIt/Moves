@@ -13,6 +13,7 @@ December 2026 against the scrapbook mockups and a copy of Roger's own history.
 | Data | `Data/` | Reads the store on its own context, applies answers and confirmed flights, builds stats and questions. `Airports.tsv` is OurAirports (public domain) |
 | Flow | `Flow/` | Entry from Insights → intro → questions → "Check the facts" → story. Flight confirmations file import |
 | Story | `Story/` | Two looks of the same six chapters at 1080×1920 (cover, countries, cities, getting around, on foot, rhythm): `Scrapbook/` and `Neon/`, both built from the models in `YearReviewStoryModels.swift`, so a chapter added to one look belongs in the other too. Style kit, renderer, share |
+| Flight video | `FlightFilm/`, `FlightFilmCopy.json` | The year's flights over a 3D globe. See below |
 | Stamp outlines | `CountryOutlines.json` | One detailed outline per country (Natural Earth 10m, public domain), built by `Scripts/build-country-outlines.py`. The map borders are too coarse for a country on its own |
 
 ## Rules
@@ -56,6 +57,40 @@ December 2026 against the scrapbook mockups and a copy of Roger's own history.
 `YearReviewVideoRenderer` (in `Story/YearReviewRenderer.swift`) writes the look on screen as
 an H.264 MP4 at 1080 × 1920, 30 fps: each still held 4.2 s with a 2% push-in, the next laid
 on from below in 0.7 s, the last held 5 s. It is made from the same stills as the pictures.
+
+## Flight video
+
+`FlightFilm/` makes the year's flights into a video over a 3D globe. The default (neon
+night globe, 9:16, every label on, about 40 s for 27 flights) is the one Roger approved
+from a prototype on Dec 26, 2026; change it only when asked.
+
+| File | What |
+|---|---|
+| `FlightFilmOptions` | Every setting, saved as JSON in UserDefaults. A new one needs a default in `init(from:)` |
+| `FlightFilmPlan` | Places, legs, timing, camera, and the numbers at any moment, from `YearReviewStats.air` alone. A frame is a function of the plan and a time, so preview, scrubber, and file agree |
+| `FlightFilmGeometry` | Vector math, the four shapes' layouts, the camera |
+| `FlightFilmStyle` | The five looks |
+| `FlightFilmLines` | Routes and country outlines as straight pieces for the graphics chip |
+| `FlightFilmShaders`, `FlightFilmRenderer` | The globe (each pixel's ray against a sphere) and the lines, in Metal |
+| `FlightFilmPainter` | Plane, labels, title, and numbers, in Core Graphics on the same buffer |
+| `FlightFilmExporter` | H.264 at 1080, HEVC at 4K, on a queue of its own |
+| `FlightFilmModel`, `FlightFilmView`, `FlightFilmSettings` | The screen |
+
+- **Privacy:** airports, cities, countries, and dates only. No recorded route reaches it.
+- A layover is under 6 hours, a stopover under 16 (`YearReviewRules.minimumCityStay`).
+  Neither adds a country to the count, as in the story.
+- A flight that leaves from somewhere else than the last one landed is joined by a dotted
+  line up to 1,500 km; farther than that only the camera moves.
+- iOS lets no app draw with Metal in the background: leaving Moves stops an export, and it
+  starts over on return.
+- The Earth pictures are NASA's Black Marble 2016 and Blue Marble Next Generation (public
+  domain), cut by `Scripts/build-globe-textures.py`. The night one keeps only red and blue
+  (land shows in blue, lamplight in red). They take up to 90 MB on the graphics chip while
+  a flight video screen is open, and go with it.
+- Stills of every look and shape, and the default video, from the invented sample year:
+  `TEST_RUNNER_FLIGHT_FILM_RENDER_DIR=<folder> xcodebuild test … -only-testing:MovesTests/FlightFilmTests/testRenderStillsToFolder`.
+  On screen: `SIMCTL_CHILD_MOVES_OPEN_FLIGHT_VIDEO=2026` with
+  `SIMCTL_CHILD_MOVES_FLIGHT_VIDEO_SAMPLE=1` (Debug; the demo days have no flights).
 
 ## Checking the frames
 

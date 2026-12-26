@@ -58,6 +58,10 @@ final class MovesRootController: ObservableObject {
     /// Opens the year in review (`moves://year-review/<year>`) on Insights; 0 is the year
     /// Insights is showing. Screenshot agents can also set `MOVES_OPEN_YEAR_REVIEW=<year>`.
     @Published var requestedYearReview: Int? = ProcessInfo.processInfo.environment["MOVES_OPEN_YEAR_REVIEW"].flatMap { Int($0) }
+    /// Opens the flight video (`moves://flight-video/<year>`) on Insights; 0 as above.
+    /// Screenshot agents can also set `MOVES_OPEN_FLIGHT_VIDEO=<year>`, and
+    /// `MOVES_FLIGHT_VIDEO_SAMPLE=1` for invented flights.
+    @Published var requestedFlightVideo: Int? = ProcessInfo.processInfo.environment["MOVES_OPEN_FLIGHT_VIDEO"].flatMap { Int($0) }
 
     /// Honors `MOVES_START_TAB` so agents can screenshot a destination without tapping.
     private static func initialTab() -> MovesTab {
@@ -442,14 +446,14 @@ struct MovesRootView: View {
 
     private static let linkHosts: Set<String> = [
         "today", "at", "tracking", "place", "calendar-visit", "day", "map",
-        "places", "insights", "trips", "trip", "review", "settings", YearReviewDeepLink.host,
+        "places", "insights", "trips", "trip", "review", "settings", YearReviewDeepLink.host, FlightFilmDeepLink.host,
     ]
 
     private func handleDeepLink(_ url: URL) {
         guard url.scheme?.lowercased() == "moves",
               let host = url.host?.lowercased(), Self.linkHosts.contains(host) else { return }
         switch host {
-        case "tracking", "review", "settings", YearReviewDeepLink.host:
+        case "tracking", "review", "settings", YearReviewDeepLink.host, FlightFilmDeepLink.host:
             break
         default:
             dismissPresentedSheets()
@@ -507,6 +511,10 @@ struct MovesRootView: View {
             controller.selectedTab = .insights
             // The review is a sheet of its own, so it waits for any sheet that is up to go.
             presentFromLink { controller.requestedYearReview = year }
+        case FlightFilmDeepLink.host:
+            let year = YearReviewDeepLink.year(from: url)
+            controller.selectedTab = .insights
+            presentFromLink { controller.requestedFlightVideo = year }
         case "review":
             controller.selectedTab = .timeline
             presentFromLink { controller.isShowingReviewInbox = true }

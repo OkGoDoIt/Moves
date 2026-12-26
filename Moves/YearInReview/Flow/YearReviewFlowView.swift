@@ -17,6 +17,7 @@ struct YearReviewFlowView: View {
     @State private var isShowingClassicCards = false
     @State private var isShowingFlights = false
     @State private var isShowingPhotos = false
+    @State private var isShowingFlightVideo = false
 
     init(year: Int) {
         self.year = year
@@ -45,6 +46,11 @@ struct YearReviewFlowView: View {
         }
         .sheet(isPresented: $isShowingFlights) {
             YearReviewFlightsSheet(session: session)
+        }
+        .fullScreenCover(isPresented: $isShowingFlightVideo) {
+            if let stats = session.stats {
+                FlightFilmView(stats: stats)
+            }
         }
         .sheet(isPresented: $isShowingPhotos) {
             if let stats = session.stats {
@@ -177,6 +183,13 @@ struct YearReviewFlowView: View {
                     session.reviewAnswers()
                 } label: {
                     Label(YearReviewFlowKey.storyReviewAnswers.text(), systemImage: "checklist")
+                }
+            }
+            if isShowingStory, session.stats?.air.flights.isEmpty == false {
+                Button {
+                    isShowingFlightVideo = true
+                } label: {
+                    Label(FlightFilmCopyKey.entryTitle.text(), systemImage: "airplane.departure")
                 }
             }
             if isShowingStory {

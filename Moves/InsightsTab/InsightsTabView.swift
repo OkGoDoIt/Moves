@@ -16,6 +16,7 @@ struct InsightsTabView: View {
     @State private var needsReloadOnReturn = false
     @State private var path = NavigationPath()
     @State private var yearReviewPresentation: YearReviewPresentation?
+    @State private var flightVideoPresentation: FlightFilmPresentation?
     @State private var connectionsSnapshot: MovesStatisticsSnapshot?
     @State private var isScrolled = false
     @State private var pendingRemoval: PendingRemoval?
@@ -117,6 +118,7 @@ struct InsightsTabView: View {
             applyRequestedTrip()
             openTripsListIfRequested()
             openYearReviewIfRequested()
+            openFlightVideoIfRequested()
         }
         .onReceive(Self.timelineChanges) { _ in
             if scenePhase == .background {
@@ -138,8 +140,14 @@ struct InsightsTabView: View {
         .onChange(of: rootController.requestedYearReview) { _, _ in
             openYearReviewIfRequested()
         }
+        .onChange(of: rootController.requestedFlightVideo) { _, _ in
+            openFlightVideoIfRequested()
+        }
         .sheet(item: $yearReviewPresentation) { presentation in
             YearReviewFlowView(year: presentation.year)
+        }
+        .fullScreenCover(item: $flightVideoPresentation) { presentation in
+            FlightFilmLauncher(year: presentation.year)
         }
         .task {
             await PlaceGeocodeBackfill.runForegroundTrickle(in: modelContext.container)
@@ -221,6 +229,7 @@ struct InsightsTabView: View {
                 connectionsCard
                 tripsButton
                 yearInReviewButton
+                flightVideoButton
             }
             .padding(.horizontal, 16)
         }
@@ -544,17 +553,35 @@ struct InsightsTabView: View {
     }
 
     private var yearInReviewButton: some View {
-        Button {
+        yearButton(
+            systemImage: "photo.on.rectangle.angled",
+            title: String(localized: "Year in review"),
+            subtitle: YearReviewFlowKey.entrySubtitle.text()
+        ) {
             yearReviewPresentation = YearReviewPresentation(year: yearReviewYear)
-        } label: {
+        }
+    }
+
+    private var flightVideoButton: some View {
+        yearButton(
+            systemImage: "airplane.departure",
+            title: FlightFilmCopyKey.entryTitle.text(),
+            subtitle: FlightFilmCopyKey.entrySubtitle.text(["year": String(yearReviewYear)])
+        ) {
+            flightVideoPresentation = FlightFilmPresentation(year: yearReviewYear)
+        }
+    }
+
+    private func yearButton(systemImage: String, title: String, subtitle: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
             HStack(spacing: 12) {
-                Image(systemName: "photo.on.rectangle.angled")
+                Image(systemName: systemImage)
                     .font(.title3)
                     .foregroundStyle(MovesPalette.place)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(String(localized: "Year in review"))
+                    Text(title)
                         .font(.system(.callout, design: .rounded, weight: .semibold))
-                    Text(YearReviewFlowKey.entrySubtitle.text())
+                    Text(subtitle)
                         .font(.system(.caption, design: .rounded, weight: .medium))
                         .foregroundStyle(.secondary)
                 }
@@ -607,6 +634,7 @@ struct InsightsTabView: View {
         return nil
     }
 
+    /// The year in review and the flight video open on it.
     private var yearReviewYear: Int {
         YearReviewDeepLink.resolvedYear(requested: 0, selected: selectedYear, calendar: calendar)
     }
@@ -656,6 +684,15 @@ struct InsightsTabView: View {
         rootController.requestedYearReview = nil
         let year = YearReviewDeepLink.resolvedYear(requested: requested, selected: selectedYear, calendar: calendar)
         yearReviewPresentation = YearReviewPresentation(year: year)
+    }
+
+    /// Deep links `moves://flight-video` and `moves://flight-video/<year>`, and the
+    /// screenshot flag `MOVES_OPEN_FLIGHT_VIDEO`.
+    private func openFlightVideoIfRequested() {
+        guard let requested = rootController.requestedFlightVideo else { return }
+        rootController.requestedFlightVideo = nil
+        let year = YearReviewDeepLink.resolvedYear(requested: requested, selected: selectedYear, calendar: calendar)
+        flightVideoPresentation = FlightFilmPresentation(year: year)
     }
 
     private func waitForSeededDays() async {

@@ -329,6 +329,25 @@
 		FC00000130C000010000007C /* YearReviewCopyTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC00000130C000010000007B /* YearReviewCopyTests.swift */; };
 		FC00000130C000010000007E /* YearReviewFlightsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC00000130C000010000007D /* YearReviewFlightsTests.swift */; };
 		FC00000130C0000100000080 /* YearReviewFlowTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC00000130C000010000007F /* YearReviewFlowTests.swift */; };
+		FC00000140C0000100000003 /* FlightFilmCopyKeys.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC00000140C0000100000002 /* FlightFilmCopyKeys.swift */; };
+		FC00000140C0000100000005 /* FlightFilmExporter.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC00000140C0000100000004 /* FlightFilmExporter.swift */; };
+		FC00000140C0000100000007 /* FlightFilmGeometry.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC00000140C0000100000006 /* FlightFilmGeometry.swift */; };
+		FC00000140C0000100000009 /* FlightFilmLines.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC00000140C0000100000008 /* FlightFilmLines.swift */; };
+		FC00000140C000010000000B /* FlightFilmModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC00000140C000010000000A /* FlightFilmModel.swift */; };
+		FC00000140C000010000000D /* FlightFilmOptions.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC00000140C000010000000C /* FlightFilmOptions.swift */; };
+		FC00000140C000010000000F /* FlightFilmPainter.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC00000140C000010000000E /* FlightFilmPainter.swift */; };
+		FC00000140C0000100000011 /* FlightFilmPlan.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC00000140C0000100000010 /* FlightFilmPlan.swift */; };
+		FC00000140C0000100000013 /* FlightFilmRenderer.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC00000140C0000100000012 /* FlightFilmRenderer.swift */; };
+		FC00000140C0000100000015 /* FlightFilmSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC00000140C0000100000014 /* FlightFilmSettings.swift */; };
+		FC00000140C0000100000017 /* FlightFilmShaders.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC00000140C0000100000016 /* FlightFilmShaders.swift */; };
+		FC00000140C0000100000019 /* FlightFilmStyle.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC00000140C0000100000018 /* FlightFilmStyle.swift */; };
+		FC00000140C000010000001B /* FlightFilmView.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC00000140C000010000001A /* FlightFilmView.swift */; };
+		FC00000140C000010000001D /* GlobeDayEast.jpg in Resources */ = {isa = PBXBuildFile; fileRef = FC00000140C000010000001C /* GlobeDayEast.jpg */; };
+		FC00000140C000010000001F /* GlobeDayWest.jpg in Resources */ = {isa = PBXBuildFile; fileRef = FC00000140C000010000001E /* GlobeDayWest.jpg */; };
+		FC00000140C0000100000021 /* GlobeNightEast.jpg in Resources */ = {isa = PBXBuildFile; fileRef = FC00000140C0000100000020 /* GlobeNightEast.jpg */; };
+		FC00000140C0000100000023 /* GlobeNightWest.jpg in Resources */ = {isa = PBXBuildFile; fileRef = FC00000140C0000100000022 /* GlobeNightWest.jpg */; };
+		FC00000140C0000100000025 /* FlightFilmCopy.json in Resources */ = {isa = PBXBuildFile; fileRef = FC00000140C0000100000024 /* FlightFilmCopy.json */; };
+		FC00000140C0000100000027 /* FlightFilmTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC00000140C0000100000026 /* FlightFilmTests.swift */; };
 		FC00000130C0000100000082 /* YearReviewQuestionsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC00000130C0000100000081 /* YearReviewQuestionsTests.swift */; };
 		FC00000130C0000100000084 /* YearReviewSourceLoaderTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC00000130C0000100000083 /* YearReviewSourceLoaderTests.swift */; };
 		FC00000130C0000100000086 /* YearReviewStatsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC00000130C0000100000085 /* YearReviewStatsTests.swift */; };
@@ -744,6 +763,25 @@
 		FC00000130C000010000007B /* YearReviewCopyTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = YearReviewCopyTests.swift; sourceTree = "<group>"; };
 		FC00000130C000010000007D /* YearReviewFlightsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = YearReviewFlightsTests.swift; sourceTree = "<group>"; };
 		FC00000130C000010000007F /* YearReviewFlowTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = YearReviewFlowTests.swift; sourceTree = "<group>"; };
+		FC00000140C0000100000002 /* FlightFilmCopyKeys.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FlightFilmCopyKeys.swift; sourceTree = "<group>"; };
+		FC00000140C0000100000004 /* FlightFilmExporter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FlightFilmExporter.swift; sourceTree = "<group>"; };
+		FC00000140C0000100000006 /* FlightFilmGeometry.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FlightFilmGeometry.swift; sourceTree = "<group>"; };
+		FC00000140C0000100000008 /* FlightFilmLines.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FlightFilmLines.swift; sourceTree = "<group>"; };
+		FC00000140C000010000000A /* FlightFilmModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FlightFilmModel.swift; sourceTree = "<group>"; };
+		FC00000140C000010000000C /* FlightFilmOptions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FlightFilmOptions.swift; sourceTree = "<group>"; };
+		FC00000140C000010000000E /* FlightFilmPainter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FlightFilmPainter.swift; sourceTree = "<group>"; };
+		FC00000140C0000100000010 /* FlightFilmPlan.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FlightFilmPlan.swift; sourceTree = "<group>"; };
+		FC00000140C0000100000012 /* FlightFilmRenderer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FlightFilmRenderer.swift; sourceTree = "<group>"; };
+		FC00000140C0000100000014 /* FlightFilmSettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FlightFilmSettings.swift; sourceTree = "<group>"; };
+		FC00000140C0000100000016 /* FlightFilmShaders.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FlightFilmShaders.swift; sourceTree = "<group>"; };
+		FC00000140C0000100000018 /* FlightFilmStyle.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FlightFilmStyle.swift; sourceTree = "<group>"; };
+		FC00000140C000010000001A /* FlightFilmView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FlightFilmView.swift; sourceTree = "<group>"; };
+		FC00000140C000010000001C /* GlobeDayEast.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = GlobeDayEast.jpg; sourceTree = "<group>"; };
+		FC00000140C000010000001E /* GlobeDayWest.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = GlobeDayWest.jpg; sourceTree = "<group>"; };
+		FC00000140C0000100000020 /* GlobeNightEast.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = GlobeNightEast.jpg; sourceTree = "<group>"; };
+		FC00000140C0000100000022 /* GlobeNightWest.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = GlobeNightWest.jpg; sourceTree = "<group>"; };
+		FC00000140C0000100000024 /* FlightFilmCopy.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = FlightFilmCopy.json; sourceTree = "<group>"; };
+		FC00000140C0000100000026 /* FlightFilmTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FlightFilmTests.swift; sourceTree = "<group>"; };
 		FC00000130C0000100000081 /* YearReviewQuestionsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = YearReviewQuestionsTests.swift; sourceTree = "<group>"; };
 		FC00000130C0000100000083 /* YearReviewSourceLoaderTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = YearReviewSourceLoaderTests.swift; sourceTree = "<group>"; };
 		FC00000130C0000100000085 /* YearReviewStatsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = YearReviewStatsTests.swift; sourceTree = "<group>"; };
@@ -1063,6 +1101,7 @@
 				FC00000130C000010000007B /* YearReviewCopyTests.swift */,
 				FC00000130C000010000007D /* YearReviewFlightsTests.swift */,
 				FC00000130C000010000007F /* YearReviewFlowTests.swift */,
+				FC00000140C0000100000026 /* FlightFilmTests.swift */,
 				FC00000130C0000100000081 /* YearReviewQuestionsTests.swift */,
 				FC00000130C0000100000083 /* YearReviewSourceLoaderTests.swift */,
 				FC00000130C0000100000085 /* YearReviewStatsTests.swift */,
@@ -1223,6 +1262,30 @@
 			path = Import;
 			sourceTree = "<group>";
 		};
+		FC00000140C0000100000001 /* FlightFilm */ = {
+			isa = PBXGroup;
+			children = (
+				FC00000140C0000100000002 /* FlightFilmCopyKeys.swift */,
+				FC00000140C0000100000004 /* FlightFilmExporter.swift */,
+				FC00000140C0000100000006 /* FlightFilmGeometry.swift */,
+				FC00000140C0000100000008 /* FlightFilmLines.swift */,
+				FC00000140C000010000000A /* FlightFilmModel.swift */,
+				FC00000140C000010000000C /* FlightFilmOptions.swift */,
+				FC00000140C000010000000E /* FlightFilmPainter.swift */,
+				FC00000140C0000100000010 /* FlightFilmPlan.swift */,
+				FC00000140C0000100000012 /* FlightFilmRenderer.swift */,
+				FC00000140C0000100000014 /* FlightFilmSettings.swift */,
+				FC00000140C0000100000016 /* FlightFilmShaders.swift */,
+				FC00000140C0000100000018 /* FlightFilmStyle.swift */,
+				FC00000140C000010000001A /* FlightFilmView.swift */,
+				FC00000140C000010000001C /* GlobeDayEast.jpg */,
+				FC00000140C000010000001E /* GlobeDayWest.jpg */,
+				FC00000140C0000100000020 /* GlobeNightEast.jpg */,
+				FC00000140C0000100000022 /* GlobeNightWest.jpg */,
+			);
+			path = FlightFilm;
+			sourceTree = "<group>";
+		};
 		FC00000130C0000100000001 /* YearInReview */ = {
 			isa = PBXGroup;
 			children = (
@@ -1235,6 +1298,8 @@
 				FC00000130C0000100000008 /* YearReviewCopy.json */,
 				FC00000130C000010000000A /* YearReviewCopy.swift */,
 				FC00000130C000010000000C /* YearReviewFlowCopy.json */,
+				FC00000140C0000100000024 /* FlightFilmCopy.json */,
+				FC00000140C0000100000001 /* FlightFilm */,
 			);
 			path = YearInReview;
 			sourceTree = "<group>";
@@ -1619,6 +1684,11 @@
 				FC00000130C0000100000009 /* YearReviewCopy.json in Resources */,
 				FC00000130C000010000008A /* CountryOutlines.json in Resources */,
 				FC00000130C000010000000D /* YearReviewFlowCopy.json in Resources */,
+				FC00000140C000010000001D /* GlobeDayEast.jpg in Resources */,
+				FC00000140C000010000001F /* GlobeDayWest.jpg in Resources */,
+				FC00000140C0000100000021 /* GlobeNightEast.jpg in Resources */,
+				FC00000140C0000100000023 /* GlobeNightWest.jpg in Resources */,
+				FC00000140C0000100000025 /* FlightFilmCopy.json in Resources */,
 				FC00000130C0000100000011 /* Airports.tsv in Resources */,
 				FC00000130C0000100000033 /* BarlowCondensed-ExtraBold.ttf in Resources */,
 				FC00000130C0000100000036 /* BarlowCondensed-SemiBold.ttf in Resources */,
@@ -1789,6 +1859,19 @@
 				FC00000130C000010000004C /* YearReviewFrame.swift in Sources */,
 				FC00000130C000010000004E /* YearReviewPreviews.swift in Sources */,
 				FC00000130C0000100000050 /* YearReviewRenderer.swift in Sources */,
+				FC00000140C0000100000003 /* FlightFilmCopyKeys.swift in Sources */,
+				FC00000140C0000100000005 /* FlightFilmExporter.swift in Sources */,
+				FC00000140C0000100000007 /* FlightFilmGeometry.swift in Sources */,
+				FC00000140C0000100000009 /* FlightFilmLines.swift in Sources */,
+				FC00000140C000010000000B /* FlightFilmModel.swift in Sources */,
+				FC00000140C000010000000D /* FlightFilmOptions.swift in Sources */,
+				FC00000140C000010000000F /* FlightFilmPainter.swift in Sources */,
+				FC00000140C0000100000011 /* FlightFilmPlan.swift in Sources */,
+				FC00000140C0000100000013 /* FlightFilmRenderer.swift in Sources */,
+				FC00000140C0000100000015 /* FlightFilmSettings.swift in Sources */,
+				FC00000140C0000100000017 /* FlightFilmShaders.swift in Sources */,
+				FC00000140C0000100000019 /* FlightFilmStyle.swift in Sources */,
+				FC00000140C000010000001B /* FlightFilmView.swift in Sources */,
 				FC00000130C0000100000052 /* YearReviewSample.swift in Sources */,
 				FC00000130C0000100000054 /* YearReviewStoryModels.swift in Sources */,
 				FC00000130C0000100000056 /* YearReviewStoryView.swift in Sources */,
@@ -1920,6 +2003,7 @@
 				FC00000130C000010000007C /* YearReviewCopyTests.swift in Sources */,
 				FC00000130C000010000007E /* YearReviewFlightsTests.swift in Sources */,
 				FC00000130C0000100000080 /* YearReviewFlowTests.swift in Sources */,
+				FC00000140C0000100000027 /* FlightFilmTests.swift in Sources */,
 				FC00000130C0000100000082 /* YearReviewQuestionsTests.swift in Sources */,
 				FC00000130C0000100000084 /* YearReviewSourceLoaderTests.swift in Sources */,
 				FC00000130C0000100000086 /* YearReviewStatsTests.swift in Sources */,

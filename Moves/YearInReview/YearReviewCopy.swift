@@ -3,9 +3,9 @@ import Foundation
 /// Every word the year in review shows, read from JSON so the wording can be edited in
 /// one place without touching a view.
 ///
-/// The text lives in `YearReviewCopy.json` (story frames) and `YearReviewFlowCopy.json`
-/// (questions and the screens around them): a flat object of key → English text, with
-/// `{name}` placeholders. Views ask by key:
+/// The text lives in `YearReviewCopy.json` (story frames), `YearReviewFlowCopy.json`
+/// (questions and the screens around them), and `FlightFilmCopy.json` (the flight video):
+/// a flat object of key → English text, with `{name}` placeholders. Views ask by key:
 ///
 ///     YearReviewCopy.text("countries.title")
 ///     YearReviewCopy.text("cover.callout", ["countries": "7", "cities": "12"])
@@ -14,7 +14,7 @@ import Foundation
 /// `YearReviewCopyTests`. This is deliberately not `String(localized:)`: the catalog is
 /// re-extracted by Xcode on every build and cannot be edited as a list.
 enum YearReviewCopy {
-    static let files = ["YearReviewCopy", "YearReviewFlowCopy"]
+    static let files = ["YearReviewCopy", "YearReviewFlowCopy", "FlightFilmCopy"]
 
     private static let table: [String: String] = load(from: .main)
 
