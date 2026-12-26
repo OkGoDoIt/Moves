@@ -11,8 +11,6 @@ enum FlightFilmError: Error, Equatable {
     case buffer
     case draw(String)
     case writer(String)
-    /// Moves left the screen: iOS does not let an app draw with Metal in the background.
-    case interrupted
 }
 
 /// The device, the compiled shaders, and the Earth pictures. One for as long as any flight

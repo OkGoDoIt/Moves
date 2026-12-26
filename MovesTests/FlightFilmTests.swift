@@ -263,6 +263,59 @@ final class FlightFilmTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: left.path))
     }
 
+    @MainActor
+    private func openModel() async throws -> FlightFilmModel {
+        var options = FlightFilmOptions()
+        options.shape = .square
+        options.lengthLimit = .seconds15
+        let model = FlightFilmModel(stats: .sample, options: options, units: .miles, isPlaying: false)
+        model.setVisible(true)
+        try await wait(for: "the preview") { model.state == .ready }
+        return model
+    }
+
+    @MainActor
+    private func wait(for what: String, until isTrue: () -> Bool) async throws {
+        let limit = ContinuousClock.now + .seconds(90)
+        while !isTrue() {
+            guard ContinuousClock.now < limit else { return XCTFail("Waited too long for \(what)") }
+            try await Task.sleep(for: .milliseconds(20))
+        }
+    }
+
+    /// Leaving Moves stops an export; coming back starts it over, however soon that is.
+    @MainActor
+    func testAnExportCutOffByLeavingIsMadeOnReturn() async throws {
+        let model = try await openModel()
+        defer { model.close() }
+        model.startExport()
+        try await wait(for: "the first frames") { model.exportProgress > 0 }
+        model.setVisible(false)
+        model.setVisible(true)
+        XCTAssertEqual(model.export, .running)
+        try await wait(for: "the video") { model.export != .running }
+        XCTAssertEqual(model.export, .none)
+        let file = try XCTUnwrap(model.finishedVideo)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: file.path))
+        model.removeFinishedVideo()
+        XCTAssertFalse(FileManager.default.fileExists(atPath: file.path))
+    }
+
+    @MainActor
+    func testACancelledExportStaysCancelled() async throws {
+        let model = try await openModel()
+        defer { model.close() }
+        model.startExport()
+        try await wait(for: "the first frames") { model.exportProgress > 0 }
+        model.setVisible(false)
+        model.cancelExport()
+        model.setVisible(true)
+        try await wait(for: "the stop") { model.export != .running }
+        try await Task.sleep(for: .milliseconds(300))
+        XCTAssertEqual(model.export, .none)
+        XCTAssertNil(model.finishedVideo)
+    }
+
     /// Opt-in: stills of every look and shape, and the default video, from the invented
     /// sample year. `TEST_RUNNER_FLIGHT_FILM_RENDER_DIR=<folder> xcodebuild test …`
     func testRenderStillsToFolder() async throws {

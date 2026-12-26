@@ -452,6 +452,13 @@ private struct FlightFilmYearView: View {
     }
 
     var body: some View {
+        content
+            .onReceive(NotificationCenter.default.publisher(for: .movesReleaseRebuildableMemory)) { _ in
+                session.releaseRebuildableMemory()
+            }
+    }
+
+    @ViewBuilder private var content: some View {
         if let stats, !stats.air.flights.isEmpty {
             FlightFilmView(stats: stats, years: years, pickYear: pickYear)
         } else {

@@ -61,6 +61,8 @@ final class FlightFilmModel {
     @ObservationIgnored private var exportTask: Task<Void, Never>?
     /// The export stopped because Moves left the screen; it starts over on return.
     @ObservationIgnored private var resumesExport = false
+    /// The person cancelled or closed the screen: whatever comes of the export is thrown away.
+    @ObservationIgnored private var isExportUnwanted = false
 
     init(stats: YearReviewStats, options: FlightFilmOptions = .load(), units: YearReviewUnits = .current, isPlaying: Bool = true) {
         year = stats.year
@@ -69,7 +71,8 @@ final class FlightFilmModel {
         self.options = options
         self.units = units
         self.isPlaying = isPlaying
-        rebuild()
+        // Nothing is built until the screen shows: SwiftUI makes a model each time the
+        // parent view is evaluated and keeps only the first.
     }
 
     var duration: Double { scene?.plan.duration ?? 0 }
@@ -158,13 +161,15 @@ final class FlightFilmModel {
         guard visible != isVisible else { return }
         isVisible = visible
         if visible {
+            if generation == 0 { rebuild() }
             let link = CADisplayLink(target: LinkTarget { [weak self] in self?.tick($0) }, selector: #selector(LinkTarget.tick(_:)))
             link.add(to: .main, forMode: .common)
             self.link = link
             updateFrameRate()
             lastTick = nil
             needsDraw = true
-            if resumesExport {
+            // Back before the stopped export has wound up: it starts over from there.
+            if resumesExport, exportTask == nil {
                 resumesExport = false
                 startExport()
             }
@@ -217,6 +222,7 @@ final class FlightFilmModel {
         guard let scene, state == .ready, exportTask == nil else { return }
         export = .running
         exportProgress = 0
+        isExportUnwanted = false
         let name = FlightFilmCopyKey.fileName.text(["year": String(year)])
         let report: @Sendable (Double) -> Void = { [weak self] value in
             guard let self else { return }
@@ -230,12 +236,18 @@ final class FlightFilmModel {
                     return
                 }
                 self.exportTask = nil
+                self.resumesExport = false
                 self.export = .none
-                self.finishedVideo = url
+                if self.isExportUnwanted {
+                    // Cancelled on the last frame.
+                    try? FileManager.default.removeItem(at: url)
+                } else {
+                    self.finishedVideo = url
+                }
             } catch {
                 guard let self else { return }
                 self.exportTask = nil
-                if self.resumesExport || !self.isVisible {
+                if !self.isExportUnwanted, self.resumesExport || !self.isVisible {
                     // Cut off by leaving; the note stays up and the work starts over.
                     self.resumesExport = !self.isVisible
                     if self.isVisible { self.startExport() }
@@ -251,6 +263,7 @@ final class FlightFilmModel {
 
     func cancelExport() {
         resumesExport = false
+        isExportUnwanted = true
         exportTask?.cancel()
         if exportTask == nil { export = .none }
     }
