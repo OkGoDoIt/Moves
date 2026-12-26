@@ -64,6 +64,8 @@ final class FlightFilmModel {
     /// Save or share came before the last change was built, and waits for it.
     @ObservationIgnored private var exportsAfterRebuild = false
     @ObservationIgnored private var awaitedMoment: Moment?
+    /// The preview was playing until a change to the title or the ending stopped it there.
+    @ObservationIgnored private var playsOnAfterChange = false
     @ObservationIgnored private var exportTask: Task<Void, Never>?
     /// The export stopped because Moves left the screen; it starts over on return.
     @ObservationIgnored private var resumesExport = false
@@ -144,12 +146,14 @@ final class FlightFilmModel {
     func togglePlay() {
         if !isPlaying, time >= duration - 0.05 { time = 0 }
         isPlaying.toggle()
+        playsOnAfterChange = false
         lastTick = nil
     }
 
     /// Dragging the slider; playback waits until it is let go.
     func seek(to moment: Double) {
         isPlaying = false
+        playsOnAfterChange = false
         time = min(max(moment, 0), duration)
         needsDraw = true
     }
@@ -157,16 +161,22 @@ final class FlightFilmModel {
     private enum Moment { case title, finale }
 
     /// The words at either end pass quickly: changing them stops the preview there, once
-    /// the scene with the change is built. Reset changes everything, and plays on.
+    /// the scene with the change is built. Any other change, and Reset, plays on.
     private func showChange(from old: FlightFilmOptions) {
-        guard options != FlightFilmOptions() else { return }
-        if options.title != old.title || (options.showsTitle && !old.showsTitle) {
+        let isReset = options == FlightFilmOptions()
+        if !isReset, options.title != old.title || (options.showsTitle && !old.showsTitle) {
             awaitedMoment = .title
-        } else if options.showsFinale != old.showsFinale || options.showsCredit != old.showsCredit {
+        } else if !isReset, options.showsFinale != old.showsFinale || options.showsCredit != old.showsCredit {
             awaitedMoment = .finale
         } else {
+            if playsOnAfterChange {
+                playsOnAfterChange = false
+                isPlaying = true
+                lastTick = nil
+            }
             return
         }
+        if isPlaying { playsOnAfterChange = true }
         isPlaying = false
     }
 

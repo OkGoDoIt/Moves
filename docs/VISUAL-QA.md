@@ -198,3 +198,25 @@ stops are named after their day:
 
 Not inspected: other phone sizes, iPad, larger text, and dark appearance; nothing in those
 layouts changed. Evidence is under `docs/qa/2026-12-22-landscape-pager/`.
+
+## December 25 record: the flight video (build 120)
+
+The year's flights as a video over a 3D globe, made in the app. Inspected on iPhone 17
+(iOS 27.0) and iPhone 17e (iOS 27.2) with an invented year of 20 flights, and once with a
+private copy of real history. Stills of every style in every shape were looked at one by
+one, with routes over the poles and the Pacific.
+
+| Flow | Observed result |
+|---|---|
+| Open from Insights, the story's menu, and `moves://flight-video/2026` | The preview plays within a few seconds; its miles match the story's. |
+| Play, pause, drag the slider, change the year | Every frame whole in 60 screenshots in a row (blocks of two frames were mixed before); a year with no flights says so. |
+| Customize | The sheet keeps to half the screen and the preview stays above it. Each setting showed in the preview; a change to the title or the ending stops it there, and the next change plays on. |
+| Title with the keyboard up | A long title shrinks to fit. The keyboard covers the preview until Return. |
+| Landscape, small phone, accessibility Large text | Settings stand beside the preview in landscape; nothing overlaps, and the style names scroll. |
+| Save or share | HD, 30 fps, 36 seconds: about 12 seconds to make, 60 MB. Both it and a 15-second 4K, 60 fps video play. |
+| Cancel; leave during the export and return | No file is left; the export starts over by itself. |
+
+Export times are from the simulator, where memory peaked near 520 MB for HD. 4K there has no
+hardware encoder and says nothing about a phone. Not inspected: a large phone, iPad, and any
+physical phone. Evidence, all from the invented year, is under
+`docs/qa/2026-12-25-flight-video/`.

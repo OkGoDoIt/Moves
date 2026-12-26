@@ -51,9 +51,7 @@ struct FlightFilmSettingsForm: View {
                 toggle(.showDate, $model.options.showsDate)
                 toggle(.showDistance, $model.options.showsDistance)
                 if model.options.showsDistance {
-                    Picker(FlightFilmCopyKey.units.text(), selection: $unitsChoice) {
-                        ForEach(YearReviewUnitsChoice.allCases) { Text($0.title).tag($0) }
-                    }
+                    picker(.units, $unitsChoice) { $0.title }
                 }
                 toggle(.showCounts, $model.options.showsCounts)
                 toggle(.showYearBar, $model.options.showsYearBar)
@@ -115,15 +113,22 @@ struct FlightFilmSettingsForm: View {
     private func picker<Choice: CaseIterable & Identifiable & Hashable>(
         _ key: FlightFilmCopyKey, _ value: Binding<Choice>, title: @escaping (Choice) -> String
     ) -> some View where Choice.AllCases: RandomAccessCollection {
-        Picker(key.text(), selection: value) {
-            ForEach(Choice.allCases) { Text(title($0)).tag($0) }
-        }
+        menu(key, value, Array(Choice.allCases), title: title)
     }
 
     private func month(_ key: FlightFilmCopyKey, _ value: Binding<Int>) -> some View {
+        menu(key, value, Array(1...12)) { YearReviewFormat.monthName($0 - 1) }
+    }
+
+    private func menu<Choice: Hashable>(
+        _ key: FlightFilmCopyKey, _ value: Binding<Choice>, _ choices: [Choice], title: @escaping (Choice) -> String
+    ) -> some View {
         Picker(key.text(), selection: value) {
-            ForEach(1...12, id: \.self) { Text(YearReviewFormat.monthName($0 - 1)).tag($0) }
+            ForEach(choices, id: \.self) { Text(title($0)).tag($0) }
         }
+        // iOS 27 draws a value white at first and gray once it has changed, whatever its
+        // style says. A new row for each value keeps them all white.
+        .id("\(key) \(value.wrappedValue)")
     }
 }
 

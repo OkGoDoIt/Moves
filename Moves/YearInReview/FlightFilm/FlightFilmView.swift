@@ -300,10 +300,11 @@ struct FlightFilmYearMenu: View {
 /// The five styles as round swatches; one tap restyles the preview.
 struct FlightFilmLookPicker: View {
     @Binding var options: FlightFilmOptions
+    @Environment(\.dynamicTypeSize) private var textSize
 
     var body: some View {
         ScrollView(.horizontal) {
-            HStack(spacing: 6) {
+            HStack(spacing: textSize.isAccessibilitySize ? 18 : 6) {
                 ForEach(FlightFilmOptions.Look.allCases) { look in
                     let isChosen = options.look == look
                     Button {

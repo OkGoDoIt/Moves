@@ -319,6 +319,25 @@ final class FlightFilmTests: XCTestCase {
         XCTAssertEqual(size, CGSize(width: 1920, height: 1080))
     }
 
+    /// The ending is held still while its settings change; the next switch must not look dead.
+    @MainActor
+    func testThePreviewPlaysOnAfterTheEndingWasShown() async throws {
+        let kept = FlightFilmOptions.load()
+        defer { kept.save() }
+        let model = try await openModel()
+        defer { model.close() }
+        model.togglePlay()
+        XCTAssertTrue(model.isPlaying)
+        model.options.showsCredit.toggle()
+        XCTAssertFalse(model.isPlaying)
+        model.options.showsPlane.toggle()
+        XCTAssertTrue(model.isPlaying)
+        model.togglePlay()
+        model.options.showsCredit.toggle()
+        model.options.showsPlane.toggle()
+        XCTAssertFalse(model.isPlaying, "The person had paused it")
+    }
+
     @MainActor
     func testACancelledExportStaysCancelled() async throws {
         let model = try await openModel()

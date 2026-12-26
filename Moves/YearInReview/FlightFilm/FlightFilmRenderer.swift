@@ -342,10 +342,12 @@ final class FlightFilmRenderer: @unchecked Sendable {
               let commands = graphics.queue.makeCommandBuffer(), let blit = commands.makeBlitCommandEncoder() else { return }
         blit.copy(from: source, to: drawable.texture)
         blit.endEncoding()
-        commands.present(drawable)
-        // The buffer may not go back to the pool until the copy is done.
-        commands.addCompletedHandler { _ in withExtendedLifetime((wrapped, buffer)) {} }
         commands.commit()
+        // Shown only once the copy is whole (the simulator showed blocks of two frames
+        // mixed), and the buffer may not go back to the pool before that either.
+        commands.waitUntilCompleted()
+        withExtendedLifetime((wrapped, buffer)) {}
+        drawable.present()
     }
 
     /// A still, for tests and the share sheet.
