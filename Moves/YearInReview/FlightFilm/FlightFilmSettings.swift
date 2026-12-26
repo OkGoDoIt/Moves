@@ -98,6 +98,10 @@ struct FlightFilmSettingsForm: View {
             }
         }
         .disabled(model.export == .running)
+        .onChange(of: model.options.title) { model.showAfterRebuild(.title) }
+        .onChange(of: model.options.showsTitle) { _, isOn in if isOn { model.showAfterRebuild(.title) } }
+        .onChange(of: model.options.showsFinale) { model.showAfterRebuild(.finale) }
+        .onChange(of: model.options.showsCredit) { model.showAfterRebuild(.finale) }
     }
 
     private var flightsText: String {

@@ -89,8 +89,11 @@ from a prototype on Dec 26, 2026; change it only when asked.
   a flight video screen is open, and go with it.
 - Stills of every look and shape, and the default video, from the invented sample year:
   `TEST_RUNNER_FLIGHT_FILM_RENDER_DIR=<folder> xcodebuild test … -only-testing:MovesTests/FlightFilmTests/testRenderStillsToFolder`.
-  On screen: `SIMCTL_CHILD_MOVES_OPEN_FLIGHT_VIDEO=2026` with
+  On screen: `SIMCTL_CHILD_MOVES_START_TAB=insights` and
+  `SIMCTL_CHILD_MOVES_OPEN_FLIGHT_VIDEO=2026` with
   `SIMCTL_CHILD_MOVES_FLIGHT_VIDEO_SAMPLE=1` (Debug; the demo days have no flights).
+- The simulator's Metal ends the app when asked for a 16-bit color texture, so the day
+  picture takes four bytes a pixel there and two on a phone.
 
 ## Checking the frames
 

@@ -622,14 +622,16 @@ final class FlightFilmPainter {
         }
         if let baseline = block.countsLine {
             let milestone = readout.milestone
-            if plan.options.showsCounts {
-                context.setAlpha(shown * (1 - (milestone?.opacity ?? 0)))
+            // The two lines share a place: one is gone before the other comes.
+            let turn = milestone?.opacity ?? 0
+            if plan.options.showsCounts, turn < 0.5 {
+                context.setAlpha(shown * (1 - turn * 2))
                 var words = line(countsText(readout), style.textFace, isBold: false, 42)
                 if words.width > width { words = line(countsText(readout), style.textFace, isBold: false, 42 * width / words.width) }
                 draw(words, x: 0, baseline: baseline, style.ink.opacity(0.92), in: context)
             }
-            if let milestone {
-                context.setAlpha(shown * milestone.opacity)
+            if let milestone, turn > 0.5 {
+                context.setAlpha(shown * (turn * 2 - 1))
                 draw(line(lapText(milestone.laps), style.textFace, isBold: true, 42), x: 0, baseline: baseline, style.accent, in: context)
             }
             context.setAlpha(shown)

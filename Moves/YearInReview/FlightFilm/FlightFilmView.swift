@@ -14,10 +14,10 @@ struct FlightFilmView: View {
 
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.dynamicTypeSize) private var textSize
     @AppStorage(YearReviewUnitsChoice.defaultsKey) private var unitsChoice = YearReviewUnitsChoice.phone
     @State private var model: FlightFilmModel
     @State private var isCustomizing = false
-    @State private var customizeDetent = PresentationDetent.medium
     @State private var shared: YearReviewSharedItems?
 
     init(stats: YearReviewStats, years: [Int] = [], pickYear: @escaping (Int) -> Void = { _ in }) {
@@ -38,6 +38,8 @@ struct FlightFilmView: View {
                         FlightFilmSettingsForm(model: model, unitsChoice: $unitsChoice, showsLooks: true)
                             .frame(width: min(area.size.width * 0.44, 400))
                     }
+                    // The settings are beside the preview now; the sheet would cover both.
+                    .onAppear { isCustomizing = false }
                 } else {
                     VStack(spacing: 14) {
                         stage
@@ -48,7 +50,7 @@ struct FlightFilmView: View {
                     }
                     .padding(.top, 8)
                     // The preview moves up to stay whole above the settings.
-                    .padding(.bottom, isCustomizing ? area.size.height * 0.5 : 8)
+                    .padding(.bottom, isCustomizing ? coveredBySheet(in: area) : 8)
                     .animation(.snappy, value: isCustomizing)
                 }
             }
@@ -87,7 +89,9 @@ struct FlightFilmView: View {
                         }
                     }
             }
-            .presentationDetents([.medium, .large], selection: $customizeDetent)
+            // Half the screen only: a taller sheet grows as it is scrolled and covers the
+            // preview the settings change. The largest text needs the room more.
+            .presentationDetents(textSize.isAccessibilitySize ? [.medium, .large] : [.medium])
             .presentationBackgroundInteraction(.enabled(upThrough: .medium))
             .preferredColorScheme(.dark)
         }
@@ -108,11 +112,18 @@ struct FlightFilmView: View {
 
     // MARK: The preview
 
+    /// What the medium sheet, a little over half the screen, hides of the area, with a gap.
+    private func coveredBySheet(in area: GeometryProxy) -> Double {
+        let screen = area.size.height + area.safeAreaInsets.top + area.safeAreaInsets.bottom
+        return max(screen * 0.53 - area.safeAreaInsets.bottom + 10, 8)
+    }
+
     private var stage: some View {
         VStack(spacing: 10) {
             picture
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-            transport
+            // Under the settings it would only show through; a tap on the picture still pauses.
+            if !isCustomizing { transport }
         }
     }
 
@@ -140,6 +151,14 @@ struct FlightFilmView: View {
             EmptyView()
         case .preparing:
             ProgressView(FlightFilmCopyKey.preparing.text())
+        case .empty where isCustomizing:
+            // The settings below are the way back, and the picture is too small for more.
+            Label(FlightFilmCopyKey.noneLeftTitle.text(), systemImage: "airplane")
+                .font(.footnote.weight(.semibold))
+                .minimumScaleFactor(0.7)
+                .padding(8)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(Color.black)
         case .empty:
             ContentUnavailableView {
                 Label(FlightFilmCopyKey.noneLeftTitle.text(), systemImage: "airplane")
@@ -190,7 +209,6 @@ struct FlightFilmView: View {
 
     private var customizeButton: some View {
         Button {
-            customizeDetent = .medium
             isCustomizing = true
         } label: {
             Label(FlightFilmCopyKey.customize.text(), systemImage: "slider.horizontal.3")

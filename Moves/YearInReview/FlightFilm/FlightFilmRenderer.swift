@@ -88,7 +88,20 @@ final class FlightFilmGraphics: @unchecked Sendable {
         return made
     }
 
+    /// Two bytes a pixel: the night needs only two channels, and the day is dithered down to
+    /// 16 bits. In four bytes each would take 170 MB. The simulator's Metal ends the app when
+    /// asked for the 16-bit format, so there the day keeps its four.
+    private static func format(of picture: Picture) -> (pixel: MTLPixelFormat, bytes: Int) {
+        if picture == .night { return (.rg8Unorm, 2) }
+        #if targetEnvironment(simulator)
+        return (.rgba8Unorm, 4)
+        #else
+        return (.b5g6r5Unorm, 2)
+        #endif
+    }
+
     private func load(_ picture: Picture) throws -> MTLTexture {
+        let format = Self.format(of: picture)
         var texture: MTLTexture?
         for (index, name) in picture.files.enumerated() {
             try autoreleasepool {
@@ -100,11 +113,8 @@ final class FlightFilmGraphics: @unchecked Sendable {
                 let width = image.width
                 let height = image.height
                 if texture == nil {
-                    // Two bytes a pixel: the night needs only two channels, and the day is
-                    // dithered down to 16 bits. In four bytes each would take 170 MB.
                     let descriptor = MTLTextureDescriptor.texture2DDescriptor(
-                        pixelFormat: picture == .night ? .rg8Unorm : .b5g6r5Unorm,
-                        width: width * picture.files.count, height: height, mipmapped: true)
+                        pixelFormat: format.pixel, width: width * picture.files.count, height: height, mipmapped: true)
                     descriptor.usage = [.shaderRead]
                     descriptor.storageMode = .shared
                     guard let made = device.makeTexture(descriptor: descriptor) else { throw FlightFilmError.noGraphics }
@@ -118,9 +128,11 @@ final class FlightFilmGraphics: @unchecked Sendable {
                     let pixels = context.data else { throw FlightFilmError.buffer }
                 context.interpolationQuality = .none
                 context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
-                Self.pack(pixels.assumingMemoryBound(to: UInt8.self), width: width, height: height, as: picture)
+                if format.bytes == 2 {
+                    Self.pack(pixels.assumingMemoryBound(to: UInt8.self), width: width, height: height, as: picture)
+                }
                 texture?.replace(region: MTLRegionMake2D(index * width, 0, width, height), mipmapLevel: 0,
-                                 withBytes: pixels, bytesPerRow: width * 2)
+                                 withBytes: pixels, bytesPerRow: width * format.bytes)
             }
         }
         guard let texture, let buffer = queue.makeCommandBuffer(), let blit = buffer.makeBlitCommandEncoder() else { throw FlightFilmError.noGraphics }

@@ -58,6 +58,7 @@ final class FlightFilmModel {
     @ObservationIgnored private var needsDraw = false
     /// Only the newest rebuild may take the stage.
     @ObservationIgnored private var generation = 0
+    @ObservationIgnored private var awaitedMoment: Moment?
     @ObservationIgnored private var exportTask: Task<Void, Never>?
     /// The export stopped because Moves left the screen; it starts over on return.
     @ObservationIgnored private var resumesExport = false
@@ -120,6 +121,7 @@ final class FlightFilmModel {
             time = time / earlier.plan.duration * scene.plan.duration
         }
         time = min(time, scene.plan.duration)
+        goToAwaitedMoment()
         updateFrameRate()
         needsDraw = true
     }
@@ -142,6 +144,22 @@ final class FlightFilmModel {
         isPlaying = false
         time = min(max(moment, 0), duration)
         needsDraw = true
+    }
+
+    enum Moment { case title, finale }
+
+    /// Stops on the part a changed setting is about, so the change is seen: once the scene
+    /// with it is built.
+    func showAfterRebuild(_ moment: Moment) {
+        isPlaying = false
+        awaitedMoment = moment
+    }
+
+    private func goToAwaitedMoment() {
+        guard let awaitedMoment, let plan = scene?.plan else { return }
+        self.awaitedMoment = nil
+        // A year without the opening title still has its words at the end.
+        time = awaitedMoment == .title && plan.options.showsTitle ? plan.opening * 0.45 : plan.duration
     }
 
     func attach(_ layer: CAMetalLayer) {
