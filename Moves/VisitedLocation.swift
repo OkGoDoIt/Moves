@@ -4288,8 +4288,12 @@ final class SwiftDataTimelineRepository: TimelineRepository {
         // next pass can classify it from the gap's own steps, but only if that would
         // change the answer: a crawling bus keeps its label, and deleting it here would
         // rebuild the same trip on every pass.
-        // The same rule chain new trips go through, so the rebuilt trip is not deleted again.
-        if let start = move.startPlace?.coordinate, let end = move.endPlace?.coordinate,
+        // The same rule chain new trips go through, on the same evidence (the path the trip
+        // covered, not only the line between its stops), so the rebuilt trip is not deleted
+        // again. A trip in parts has the mode of its longest part, which motion and fixes
+        // settled; the whole trip's steps say nothing about it.
+        if move.modePartsData == nil,
+           let start = move.startPlace?.coordinate, let end = move.endPlace?.coordinate,
            move.transportMode == .automotive || move.transportMode == .stationary || move.transportMode == .unknown {
             let straightLine = Self.distanceMeters(from: start, to: end)
             let duration = move.endDate.timeIntervalSince(move.startDate)
@@ -4297,6 +4301,7 @@ final class SwiftDataTimelineRepository: TimelineRepository {
                 let relabeled = AutomaticTransportModes.load().allowedMode(StepModeRules.refinedMode(
                     proposed: move.transportMode,
                     straightLine: straightLine,
+                    distance: move.distanceMeters,
                     duration: duration,
                     stepCount: move.knownStepCount,
                     locations: []

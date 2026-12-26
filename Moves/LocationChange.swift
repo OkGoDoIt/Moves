@@ -918,7 +918,11 @@ final class DefaultTimelineAssembler: TimelineAssembler {
                 : CLLocation(latitude: leg.startPlace.latitude, longitude: leg.startPlace.longitude)
                     .distance(from: CLLocation(latitude: leg.endPlace.latitude, longitude: leg.endPlace.longitude))
             let endpointAccuracy = (start: leg.startPlace.horizontalAccuracy, end: leg.endPlace.horizontalAccuracy)
+            let recordedAt = stored?.createdAt ?? .now
             var steps = await motionClassifier.stepCount(start: leg.startDate, end: leg.endDate)
+            if steps == 0, !MoveSegment.pedometerHeld(tripEnding: leg.endDate, recordedAt: recordedAt) {
+                steps = nil
+            }
             if steps == nil, let id = leg.existingMoveID,
                let health = HealthStepEvidenceLookup.evidence(for: id)?.steps.known {
                 // Older than the pedometer's week, or imported: Health may still know.

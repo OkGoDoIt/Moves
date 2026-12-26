@@ -79,10 +79,18 @@ extension MoveSegment {
         if stepCount > 0 { return stepCount }
         guard origin == .sensor,
               transportModeSource != .imported,
-              createdAt.timeIntervalSince(endDate) < Self.pedometerHistory,
+              Self.pedometerHeld(tripEnding: endDate, recordedAt: createdAt),
               !samples.contains(where: { $0.source.isHistoryImport })
         else { return nil }
         return 0
+    }
+
+    /// Whether the pedometer still held a trip when its row was written, so that a zero from
+    /// it is a measurement. The rebuild asks this before it uses a zero, as the check on the
+    /// stored trip does: when only the check asked, the two disagreed about the trip's mode
+    /// and every pass retired it and built it again.
+    static func pedometerHeld(tripEnding end: Date, recordedAt created: Date) -> Bool {
+        created.timeIntervalSince(end) < pedometerHistory
     }
 }
 

@@ -1253,7 +1253,8 @@ final class SampleStayReconciliationTests: XCTestCase {
         mode: TransportMode = .walking,
         steps: Int? = 400,
         stepsPerMinute: Double? = nil,
-        motion: MotionClassifier? = nil
+        motion: MotionClassifier? = nil,
+        now: @escaping () -> Date = Date.init
     ) throws -> Rebuild {
         let container = try makeContainer()
         let context = ModelContext(container)
@@ -1262,7 +1263,8 @@ final class SampleStayReconciliationTests: XCTestCase {
             repository: repository,
             motionClassifier: motion ?? RateMotionClassifier(mode: mode, steps: steps, stepsPerMinute: stepsPerMinute),
             placeNameResolver: EmptyPlaceNameResolver(),
-            automaticModes: { .init() }
+            automaticModes: { .init() },
+            now: now
         )
         return Rebuild(container: container, context: context, repository: repository, assembler: assembler)
     }
@@ -1393,6 +1395,93 @@ final class SampleStayReconciliationTests: XCTestCase {
             XCTAssertEqual(place.dayTimeline?.dayKey, DayTimeline.makeDayKey(for: place.arrivalDate, in: zone), "Filed on the day it began")
         }
         try rebuild.assertInvariants()
+        try await rebuild.assertSettled()
+    }
+
+    // A trip between stops a block or two apart is checked on every pass for being the walk
+    // off a ride. The check must reach the answer the trip was built with, or each pass
+    // retires the trip and builds it again.
+
+    /// Zero steps for a day the pedometer no longer holds is no data, when the trip is built
+    /// as much as when it is checked.
+    func testAShortTripPastThePedometersWeekSettles() async throws {
+        let start = Date().addingTimeInterval(-10 * 24 * 60 * 60)
+        let rebuild = try makeRebuild(mode: .automotive, steps: 0, now: { start.addingTimeInterval(6 * 60 * 60) })
+        let home = CLLocationCoordinate2D(latitude: 10.76, longitude: 106.70)
+        let cafe = offset(home, north: 200, east: 0)
+        let left = start.addingTimeInterval(60 * 60)
+        let arrived = left.addingTimeInterval(10 * 60)
+        _ = try rebuild.visit(home, from: start, to: left)
+        _ = try rebuild.visit(cafe, from: arrived, to: arrived.addingTimeInterval(60 * 60))
+        try rebuild.fixes(home, at: [5, 30, 60].map { start.addingTimeInterval($0 * 60) })
+        try rebuild.fixes(cafe, at: [0, 30, 59].map { arrived.addingTimeInterval($0 * 60) })
+
+        await rebuild.assembler.reconcileSampleStays()
+
+        let trip = try XCTUnwrap(try rebuild.moves().first)
+        XCTAssertEqual(trip.transportMode, .walking, "A slow block with no step data reads as a walk")
+        XCTAssertNil(trip.stepCount, "Nobody counted steps, so none are stored")
+        try await rebuild.assertSettled()
+    }
+
+    /// A drive that ends around the corner from where it began: the path shows the pace.
+    func testADriveThatEndsNearItsStartSettles() async throws {
+        let rebuild = try makeRebuild(mode: .automotive, steps: 100)
+        let start = Date().addingTimeInterval(-6 * 60 * 60)
+        let home = CLLocationCoordinate2D(latitude: 10.76, longitude: 106.70)
+        let turn = offset(home, north: 6_000, east: 0)
+        let cafe = offset(home, north: 0, east: 200)
+        let left = start.addingTimeInterval(60 * 60)
+        let arrived = left.addingTimeInterval(18 * 60)
+        _ = try rebuild.visit(home, from: start, to: left)
+        try rebuild.fixes(home, at: [5, 30, 60].map { start.addingTimeInterval($0 * 60) })
+        _ = try rebuild.repository.appendSamples(
+            from: track(from: home, north: 6_000, east: 0, start: left, seconds: 9 * 60)
+                + track(from: turn, north: -6_000, east: 200, start: left.addingTimeInterval(9 * 60), seconds: 9 * 60),
+            source: .continuous
+        )
+        _ = try rebuild.visit(cafe, from: arrived, to: arrived.addingTimeInterval(60 * 60))
+        try rebuild.fixes(cafe, at: [10, 40, 59].map { arrived.addingTimeInterval($0 * 60) })
+
+        await rebuild.assembler.reconcileSampleStays()
+
+        let trip = try XCTUnwrap(try rebuild.moves().first)
+        XCTAssertEqual(trip.transportMode, .automotive)
+        try await rebuild.assertSettled()
+    }
+
+    /// A ride away and a walk most of the way back: the trip's mode is its longest part's.
+    func testARideThatTurnsIntoAWalkNearItsStartSettles() async throws {
+        let start = Date().addingTimeInterval(-6 * 60 * 60)
+        let left = start.addingTimeInterval(60 * 60)
+        let switchAt = left.addingTimeInterval(6 * 60)
+        let arrived = switchAt.addingTimeInterval(10 * 60)
+        let rebuild = try makeRebuild(motion: ScriptedActivityClassifier(activities: [
+            TripModeSplit.Activity(start: start, mode: .stationary),
+            TripModeSplit.Activity(start: left, mode: .automotive),
+            TripModeSplit.Activity(start: switchAt, mode: .walking),
+            TripModeSplit.Activity(start: arrived, mode: .stationary),
+        ]))
+        let home = CLLocationCoordinate2D(latitude: 10.76, longitude: 106.70)
+        let turn = offset(home, north: 1_000, east: 0)
+        let parked = offset(turn, north: 0, east: 700)
+        let cafe = offset(home, north: 300, east: 200)
+        _ = try rebuild.visit(home, from: start, to: left)
+        try rebuild.fixes(home, at: [5, 30, 60].map { start.addingTimeInterval($0 * 60) })
+        _ = try rebuild.repository.appendSamples(
+            from: track(from: home, north: 1_000, east: 0, start: left, seconds: 210)
+                + track(from: turn, north: 0, east: 700, start: left.addingTimeInterval(210), seconds: 150)
+                + track(from: parked, north: -700, east: -500, start: switchAt, seconds: 10 * 60),
+            source: .continuous
+        )
+        _ = try rebuild.visit(cafe, from: arrived, to: arrived.addingTimeInterval(60 * 60))
+        try rebuild.fixes(cafe, at: [10, 40, 59].map { arrived.addingTimeInterval($0 * 60) })
+
+        await rebuild.assembler.reconcileSampleStays()
+
+        let trip = try XCTUnwrap(try rebuild.moves().first)
+        XCTAssertEqual(trip.modeParts.map(\.mode), [.automotive, .walking])
+        XCTAssertEqual(trip.transportMode, .automotive)
         try await rebuild.assertSettled()
     }
 
