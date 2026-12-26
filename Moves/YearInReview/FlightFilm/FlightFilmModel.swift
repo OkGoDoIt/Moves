@@ -33,6 +33,7 @@ final class FlightFilmModel {
         didSet {
             guard options != oldValue else { return }
             options.save()
+            showChange(from: oldValue)
             rebuild()
         }
     }
@@ -58,6 +59,10 @@ final class FlightFilmModel {
     @ObservationIgnored private var needsDraw = false
     /// Only the newest rebuild may take the stage.
     @ObservationIgnored private var generation = 0
+    /// The rebuild `scene` came from; behind `generation` while a newer one is under way.
+    @ObservationIgnored private var builtGeneration = 0
+    /// Save or share came before the last change was built, and waits for it.
+    @ObservationIgnored private var exportsAfterRebuild = false
     @ObservationIgnored private var awaitedMoment: Moment?
     @ObservationIgnored private var exportTask: Task<Void, Never>?
     /// The export stopped because Moves left the screen; it starts over on return.
@@ -111,11 +116,14 @@ final class FlightFilmModel {
     private func finishRebuild(_ scene: FlightFilmScene?, isReady: Bool) {
         let earlier = self.scene
         self.scene = scene
-        guard let scene else {
-            state = .empty
-            return
+        builtGeneration = generation
+        state = scene == nil ? .empty : isReady ? .ready : .failed
+        if exportsAfterRebuild {
+            exportsAfterRebuild = false
+            export = .none
+            startExport()
         }
-        state = isReady ? .ready : .failed
+        guard let scene else { return }
         // The same flight stays on screen when the speed changes.
         if let earlier, earlier.plan.duration != scene.plan.duration, earlier.plan.duration > 0 {
             time = time / earlier.plan.duration * scene.plan.duration
@@ -146,13 +154,20 @@ final class FlightFilmModel {
         needsDraw = true
     }
 
-    enum Moment { case title, finale }
+    private enum Moment { case title, finale }
 
-    /// Stops on the part a changed setting is about, so the change is seen: once the scene
-    /// with it is built.
-    func showAfterRebuild(_ moment: Moment) {
+    /// The words at either end pass quickly: changing them stops the preview there, once
+    /// the scene with the change is built. Reset changes everything, and plays on.
+    private func showChange(from old: FlightFilmOptions) {
+        guard options != FlightFilmOptions() else { return }
+        if options.title != old.title || (options.showsTitle && !old.showsTitle) {
+            awaitedMoment = .title
+        } else if options.showsFinale != old.showsFinale || options.showsCredit != old.showsCredit {
+            awaitedMoment = .finale
+        } else {
+            return
+        }
         isPlaying = false
-        awaitedMoment = moment
     }
 
     private func goToAwaitedMoment() {
@@ -196,6 +211,7 @@ final class FlightFilmModel {
             link = nil
             if export == .running {
                 resumesExport = true
+                exportsAfterRebuild = false
                 exportTask?.cancel()
             }
         }
@@ -241,6 +257,11 @@ final class FlightFilmModel {
         export = .running
         exportProgress = 0
         isExportUnwanted = false
+        // Never the video of a moment ago: the file has the settings on screen.
+        guard builtGeneration == generation else {
+            exportsAfterRebuild = true
+            return
+        }
         let name = FlightFilmCopyKey.fileName.text(["year": String(year)])
         let report: @Sendable (Double) -> Void = { [weak self] value in
             guard let self else { return }
@@ -281,6 +302,7 @@ final class FlightFilmModel {
 
     func cancelExport() {
         resumesExport = false
+        exportsAfterRebuild = false
         isExportUnwanted = true
         exportTask?.cancel()
         if exportTask == nil { export = .none }

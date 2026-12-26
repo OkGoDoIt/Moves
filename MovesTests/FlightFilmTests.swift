@@ -301,6 +301,24 @@ final class FlightFilmTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: file.path))
     }
 
+    /// Sharing right after a change once made the video of the settings before it.
+    @MainActor
+    func testAVideoSharedRightAfterAChangeHasTheChange() async throws {
+        let kept = FlightFilmOptions.load()
+        defer { kept.save() }
+        let model = try await openModel()
+        defer { model.close() }
+        model.options.shape = .wide
+        model.startExport()
+        XCTAssertEqual(model.export, .running)
+        try await wait(for: "the video") { model.export != .running }
+        let file = try XCTUnwrap(model.finishedVideo)
+        defer { model.removeFinishedVideo() }
+        let tracks = try await AVURLAsset(url: file).loadTracks(withMediaType: .video)
+        let size = try await XCTUnwrap(tracks.first).load(.naturalSize)
+        XCTAssertEqual(size, CGSize(width: 1920, height: 1080))
+    }
+
     @MainActor
     func testACancelledExportStaysCancelled() async throws {
         let model = try await openModel()
