@@ -43,7 +43,9 @@ struct FlightFilmLines {
             let line = color.opacity(shown * (0.4 + 0.5 * flash))
             let glow = glowColor(color, strength: shown * (0.08 + 0.18 * flash) * (style.isGlowLight ? 1 : 0.5))
             for ring in rings {
-                guard let first = ring.first, camera.facing(first) > -0.35 else { continue }
+                // A few points around it: a large country can start on the far side and end on this one.
+                guard stride(from: 0, to: ring.count, by: max(ring.count / 8, 1)).contains(where: { camera.facing(ring[$0]) > -0.35 })
+                else { continue }
                 addPath(ring, camera: camera, line: line, glow: glow, width: 2.2, spread: 14, core: 0, to: &result)
             }
         }

@@ -281,7 +281,7 @@ final class FlightFilmTests: XCTestCase {
             }
         }
         func moments(_ plan: FlightFilmPlan) -> [(String, Double)] {
-            let long = plan.legs.max { $0.angle < $1.angle } ?? plan.legs[0]
+            let long = plan.legs.filter { $0.kind == .flight }.max { $0.angle < $1.angle } ?? plan.legs[0]
             return [("1title", plan.opening * 0.4), ("2flying", (long.start + long.end) / 2), ("3landed", long.end + long.hold * 0.5),
                     ("4end", plan.duration - 0.1)]
         }

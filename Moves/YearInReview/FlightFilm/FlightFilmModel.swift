@@ -218,14 +218,13 @@ final class FlightFilmModel {
         export = .running
         exportProgress = 0
         let name = FlightFilmCopyKey.fileName.text(["year": String(year)])
+        let report: @Sendable (Double) -> Void = { [weak self] value in
+            guard let self else { return }
+            Task { @MainActor in self.exportProgress = max(self.exportProgress, value) }
+        }
         exportTask = Task { [weak self] in
             do {
-                let url = try await FlightFilmExporter.makeVideo(of: scene, name: name) { value in
-                    Task { @MainActor [weak self] in
-                        guard let self else { return }
-                        self.exportProgress = max(self.exportProgress, value)
-                    }
-                }
+                let url = try await FlightFilmExporter.makeVideo(of: scene, name: name, progress: report)
                 guard let self else {
                     try? FileManager.default.removeItem(at: url)
                     return

@@ -284,9 +284,16 @@ final class FlightFilmPainter {
             guard place.y > layout.labelTop, place.y < labelBottom, place.x > -60, place.x < layout.width + 60 else { continue }
             let size = label.isSmall ? 0.8 : 1
             let y = label.isAbove ? place.y - 62 - 74 * size : place.y + 62
-            paintPill(text(for: plan.places[label.place]), note: label.note, flag: flag(for: plan.places[label.place]), alpha: label.alpha,
+            paintPill(text(for: plan.places[label.place]), note: label.note, flag: flag(for: plan.places[label.place]),
+                      alpha: label.alpha * clearOfNumbers(y + 74 * size),
                       center: place.x, top: y, anchor: CGPoint(x: place.x, y: place.y + (label.isAbove ? -10 : 10)), size: size, in: context)
         }
+    }
+
+    /// A label carried down by the camera is gone before its bottom edge reaches the numbers.
+    private func clearOfNumbers(_ bottom: Double) -> Double {
+        guard !layout.wordsAtSide, block.hasRows else { return 1 }
+        return 1 - M.step(block.top - 70, block.top - 10, bottom)
     }
 
     /// The label goes on the side the next flight does not take, or it would cover the plane.
@@ -389,9 +396,9 @@ final class FlightFilmPainter {
         let size = Self.finaleLabelSize
         let height = 74 * size
         var taken: [[CGRect]] = Array(repeating: [], count: cameras.count)
-        // The other airports with names coming are kept clear when there is a choice.
+        // A name never sits on another airport's dot: it would read as that airport's name.
         let dots = cameras.map { camera in
-            ranked.prefix(8).compactMap { place -> (Int, CGPoint)? in
+            ranked.compactMap { place -> (Int, CGPoint)? in
                 let spot = plan.places[place].point * 1.001
                 guard camera.sees(spot) else { return nil }
                 let at = camera.project(spot)
@@ -401,7 +408,9 @@ final class FlightFilmPainter {
         var result: [FinaleLabel] = []
         for place in ranked where result.count < 7 {
             let spot = plan.places[place].point * 1.001
-            guard cameras.dropFirst().allSatisfy({ $0.facing(spot) > 0.1 }) else { continue }
+            // In sight for the end; one the globe is still turning toward fades in with it.
+            guard cameras.suffix(2).allSatisfy({ $0.facing(spot) > 0.1 }) else { continue }
+            let isSeen = cameras.map { $0.facing(spot) > 0.02 }
             let width = pillWidth(text(for: plan.places[place]), note: nil, hasFlag: flag(for: plan.places[place]) != nil, size: size)
             func boxes(_ dx: Double, _ dy: Double) -> [CGRect] {
                 cameras.map { camera in
@@ -414,23 +423,23 @@ final class FlightFilmPainter {
             let options: [(Double, Double)] = [
                 (0, -72 - height), (0, 60), (-side * 0.6, -60 - height), (side * 0.6, -60 - height), (-side * 0.6, 50), (side * 0.6, 50),
                 (side, -height / 2), (-side, -height / 2), (0, -138 - height), (0, 120),
+                // Farther out, for airports close together.
+                (side + 60, -height / 2 - 50), (-side - 60, -height / 2 - 50), (side + 60, -height / 2 + 50), (-side - 60, -height / 2 + 50),
+                (-side, -138 - height), (side, -138 - height), (-side, 120), (side, 120), (0, -210 - height), (0, 190),
             ]
             let bounds = CGRect(x: 0, y: layout.labelTop * 0.6, width: layout.width, height: max(block.top - 40 - layout.labelTop * 0.6, 1))
-            let fitting = options.filter { option in
+            let chosen = options.first { option in
                 let mine = boxes(option.0, option.1)
                 return mine.indices.allSatisfy { index in
-                    let fitsHeight = layout.wordsAtSide || (mine[index].minY >= bounds.minY && mine[index].maxY <= bounds.maxY)
+                    guard isSeen[index] else { return true }
+                    // While the camera is still pulling back, a label too low is only faded.
+                    let fitsHeight = index == 0 || layout.wordsAtSide || (mine[index].minY >= bounds.minY && mine[index].maxY <= bounds.maxY)
                     return fitsHeight && !taken[index].contains { $0.intersects(mine[index]) }
+                        && !dots[index].contains { $0.0 != place && mine[index].insetBy(dx: -4, dy: -4).contains($0.1) }
                 }
             }
-            let clear = fitting.first { option in
-                let mine = boxes(option.0, option.1)
-                return mine.indices.allSatisfy { index in
-                    !dots[index].contains { $0.0 != place && mine[index].insetBy(dx: -4, dy: -4).contains($0.1) }
-                }
-            }
-            guard let chosen = clear ?? fitting.first else { continue }
-            for (index, box) in boxes(chosen.0, chosen.1).enumerated() { taken[index].append(box) }
+            guard let chosen else { continue }
+            for (index, box) in boxes(chosen.0, chosen.1).enumerated() where isSeen[index] { taken[index].append(box) }
             result.append(FinaleLabel(place: place, dx: chosen.0, dy: chosen.1))
         }
         return result
@@ -448,7 +457,8 @@ final class FlightFilmPainter {
             let isBelow = label.dy > 0
             let isBeside = abs(label.dy + 37 * Self.finaleLabelSize) < 1
             let anchor = isBeside ? CGPoint(x: at.x + (label.dx > 0 ? 9 : -9), y: at.y) : CGPoint(x: at.x, y: at.y + (isBelow ? 9 : -9))
-            paintPill(text(for: place), note: nil, flag: flag(for: place), alpha: shown * M.step(0.02, 0.12, camera.facing(spot)),
+            paintPill(text(for: place), note: nil, flag: flag(for: place),
+                      alpha: shown * M.step(0.02, 0.12, camera.facing(spot)) * clearOfNumbers(at.y + label.dy + 74 * Self.finaleLabelSize),
                       center: at.x + label.dx, top: at.y + label.dy, anchor: anchor, size: Self.finaleLabelSize, in: context)
         }
     }
@@ -565,8 +575,10 @@ final class FlightFilmPainter {
         }
         let colors = style.routes.count > 1 ? style.routes : [style.routes[0], style.routes[0]]
         context.saveGState()
-        context.setTextDrawingMode(.clip)
-        draw(year, x: left, baseline: layout.titleBaseline, .white, in: context)
+        // `CTLineDraw` puts the graphics state back, a clip from its text too, so the
+        // figures' own outlines are the clip.
+        context.addPath(outline(of: year, x: left, baseline: layout.titleBaseline))
+        context.clip()
         if let gradient = gradient(colors, colors.indices.map { Double($0) / Double(colors.count - 1) }) {
             context.drawLinearGradient(gradient, start: CGPoint(x: layout.titleCenter - 340 * size, y: 0),
                                        end: CGPoint(x: layout.titleCenter + 340 * size, y: 0),
@@ -656,10 +668,14 @@ final class FlightFilmPainter {
         let done = CGRect(x: 0, y: top, width: max(x(day), 8), height: 8)
         fill(CGPath(roundedRect: done, cornerWidth: 4, cornerHeight: 4, transform: nil), from: .zero, to: CGPoint(x: width, y: 0),
              (0...12).map { style.route(at: Double($0) / 12 * days, of: days) }, (0...12).map { Double($0) / 12 }, in: context)
-        for leg in plan.legs where leg.kind == .flight {
+        let flown = plan.legs.filter { $0.kind == .flight }
+        // Finer marks when there are many, or they run together into a block.
+        let gap = (x(flown.last?.departureDay ?? 0) - x(flown.first?.departureDay ?? 0)) / Double(max(flown.count - 1, 1))
+        let mark = flown.count > 12 ? M.clamp(gap * 0.4, 1.2, 3) : 3
+        for leg in flown {
             let isFlown = time >= leg.start
             context.setFillColor(color(style.ink, isFlown ? 1 : 0.3))
-            context.fill(CGRect(x: x(leg.departureDay) - 1.5, y: top - (isFlown ? 12 : 7), width: 3, height: isFlown ? 32 : 22))
+            context.fill(CGRect(x: x(leg.departureDay) - mark / 2, y: top - (isFlown ? 12 : 7), width: mark, height: isFlown ? 32 : 22))
         }
         let head = CGPoint(x: x(day), y: top + 4)
         if style.isGlowLight {
@@ -730,6 +746,26 @@ final class FlightFilmPainter {
         context.textMatrix = CGAffineTransform(scaleX: 1, y: -1)
         context.textPosition = CGPoint(x: x, y: baseline)
         CTLineDraw(line.line, context)
+    }
+
+    /// The letters' shapes where `draw` would put them.
+    private func outline(of line: Line, x: Double, baseline: Double) -> CGPath {
+        let path = CGMutablePath()
+        for run in (CTLineGetGlyphRuns(line.line) as? [CTRun]) ?? [] {
+            let attributes = CTRunGetAttributes(run) as NSDictionary
+            guard let value = attributes[kCTFontAttributeName] else { continue }
+            let font = value as! CTFont
+            let count = CTRunGetGlyphCount(run)
+            var glyphs = [CGGlyph](repeating: 0, count: count)
+            var places = [CGPoint](repeating: .zero, count: count)
+            CTRunGetGlyphs(run, CFRange(location: 0, length: 0), &glyphs)
+            CTRunGetPositions(run, CFRange(location: 0, length: 0), &places)
+            for (glyph, place) in zip(glyphs, places) {
+                let transform = CGAffineTransform(a: 1, b: 0, c: 0, d: -1, tx: x + place.x, ty: baseline - place.y)
+                if let shape = CTFontCreatePathForGlyph(font, glyph, nil) { path.addPath(shape, transform: transform) }
+            }
+        }
+        return path
     }
 
     private func color(_ color: FlightFilmColor, _ alpha: Double = 1) -> CGColor {
