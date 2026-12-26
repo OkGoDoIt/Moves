@@ -60,7 +60,10 @@ struct FlightFilmView: View {
         }
         .preferredColorScheme(.dark)
         .onAppear { model.setVisible(scenePhase == .active) }
-        .onDisappear { model.close() }
+        .onDisappear {
+            model.close()
+            UIApplication.shared.isIdleTimerDisabled = false
+        }
         .onChange(of: scenePhase) { _, phase in
             // An export goes on under a passing banner; only leaving the app stops it.
             model.setVisible(phase == .active || (phase == .inactive && isExporting))
