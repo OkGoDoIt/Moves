@@ -69,20 +69,31 @@ on from below in 0.7 s, the last held 5 s. It is made from the same stills as th
 
 ## Flight video
 
-`FlightFilm/` makes the year's flights into a video over a 3D globe. The default (neon
-night globe, 9:16, every label on, about 40 s for 27 flights) is the one Roger approved
-from a prototype on Dec 26, 2026; change it only when asked.
+`FlightFilm/` makes the year's flights into a video over a 3D globe, in one of two layouts
+(Customize → Layout):
+
+- **Route by route**, the default. Roger asked on Dec 27, 2026 for a version that is easier
+  to read, with the city and the route shown larger and longer. The camera frames one
+  flight and stays with it, the destination stands in big letters at the top with the codes
+  under it, and the flight's own distance counts up over the year's. About 2.5 s a flight.
+- **Whole year** is the look he approved from a prototype on Dec 26, 2026 (about 40 s for 27
+  flights). It stays as it was, to the pixel; `testTheWholeYearIsTheVideoItWas` holds its
+  timing and camera to numbers from build 122. Change it only when asked.
+
+Both start from the neon night globe, 9:16, every label on.
 
 | File | What |
 |---|---|
 | `FlightFilmOptions` | Every setting, saved as JSON in UserDefaults. A new one needs a default in `init(from:)` |
 | `FlightFilmPlan` | Places, legs, timing, camera, and the numbers at any moment, from `YearReviewStats.air` alone. A frame is a function of the plan and a time, so preview, scrubber, and file agree |
+| `FlightFilmFraming` | Route by route: the clear part of each shape, when each headline shows, and the camera that frames a flight |
 | `FlightFilmGeometry` | Vector math, the four shapes' layouts, the camera |
 | `FlightFilmStyle` | The five looks |
 | `FlightFilmLines` | Routes and country outlines as straight pieces for the graphics chip |
 | `FlightFilmShaders`, `FlightFilmRenderer` | The globe (each pixel's ray against a sphere) and the lines, in Metal |
 | `FlightFilmPlaceList` | Where each name of the growing list of places stands at any moment |
 | `FlightFilmPainter` | Plane, labels, title, numbers, and the list of places, in Core Graphics on the same buffer |
+| `FlightFilmRoutePainter` | Route by route: headline, tags at both airports, centered numbers, a dash for each flight |
 | `FlightFilmExporter` | H.264 at 1080, HEVC at 4K, on a queue of its own |
 | `FlightFilmModel`, `FlightFilmView`, `FlightFilmSettings` | The screen |
 
@@ -95,6 +106,15 @@ from a prototype on Dec 26, 2026; change it only when asked.
   number of countries, so the two always agree; home is in both. When a year is too long for
   the room, names get a little smaller, then a second column starts, then the oldest leave
   and a "+N" counts them.
+- **Route by route must stay calm** (Roger, of another film: "moves way too fast and zooms in
+  and out too much to follow"). `FlightFilmFraming` caps how fast the camera zooms and the
+  ground passes, and a flight or a gap that needs more takes longer; `testTheCameraIsCalm`
+  measures it. How close it gets is limited by the Earth pictures (`pointsPerPixel`):
+  closer than that they turn to blocks and the coast leaves its outline.
+- A headline belongs to its own flight and is gone before the next one's comes. In a video
+  held to so few seconds that a flight gets under one, the codes go and some flights pass
+  without a name. The growing list stands above the numbers (in 16:9 under the headline),
+  so its place is a choice in Whole year only.
 - A flight that leaves from somewhere else than the last one landed is joined by a dotted
   line up to 1,500 km; farther than that only the camera moves.
 - iOS lets no app draw with Metal in the background: leaving Moves stops an export, and it

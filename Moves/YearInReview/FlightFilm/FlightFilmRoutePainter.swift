@@ -270,7 +270,7 @@ extension FlightFilmPainter {
         guard shown > 0.01 else { return }
         let spots = ends.map { plan.places[$0].point * 1.001 }
         let points = spots.map { camera.project($0) }
-        let bottom = labelBottom(at: time)
+        let bottom = layout.wordsAtSide ? layout.height : labelBottom(at: time)
         let size = Self.tagSize * max(route.scale, 0.86)
         for index in ends.indices {
             let place = plan.places[ends[index]]
@@ -316,7 +316,8 @@ extension FlightFilmPainter {
         let room = layout.wordsAtSide
             ? CGRect(x: route.axis + route.widest + 30, y: 20, width: layout.width - route.axis - route.widest - 50, height: layout.height - 40)
             : CGRect(x: 20, y: headlineBottom(at: time, route) + 14, width: layout.width - 40, height: labelBottom(at: time) - 6 - headlineBottom(at: time, route) - 14)
-        let sides = [away, CGPoint(x: outward, y: 0), CGPoint(x: -outward, y: 0), CGPoint(x: 0, y: vertical), CGPoint(x: 0, y: -vertical)]
+        // Back over the route only when there is nowhere else.
+        let sides = [away, CGPoint(x: outward, y: 0), CGPoint(x: 0, y: vertical), CGPoint(x: 0, y: -vertical), CGPoint(x: -outward, y: 0)]
         let side = sides.first { side in
             room.contains(CGRect(x: here.x + side.x * (width / 2 + Self.tagGap) - width / 2, y: here.y + side.y * (height / 2 + Self.tagGap) - height / 2,
                                  width: width, height: height))

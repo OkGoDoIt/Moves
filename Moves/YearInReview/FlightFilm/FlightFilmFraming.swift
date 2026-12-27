@@ -281,36 +281,45 @@ struct FlightFilmFraming {
         FlightFilmCamera(target: target, distance: distance, tilt: tilt, lift: lift, layout: layout)
     }
 
+    /// The part of the picture this flight has: a little less under a name so long that it
+    /// takes two lines.
+    private func clear(_ leg: Leg) -> CGRect {
+        guard !route.isLeading, options.placeNames == .city || options.placeNames == .both, places[leg.to].name.count > 17 else { return route.clear }
+        let line = 80 * route.scale
+        return CGRect(x: route.clear.minX, y: route.clear.minY + line, width: route.clear.width, height: route.clear.height - line)
+    }
+
     /// The target that puts the middle of these spots in the middle of the clear part.
-    private func centered(_ spots: [FlightFilmVector], _ distance: Double) -> FlightFilmVector {
+    private func centered(_ spots: [FlightFilmVector], _ distance: Double, _ clear: CGRect) -> FlightFilmVector {
         var place = M.latitudeLongitude(spots.reduce(FlightFilmVector(), +))
         let perPoint = distance / (FlightFilmLayout.focal * layout.height / 2) * 180 / .pi
         for _ in 0..<12 {
             place.latitude = M.clamp(place.latitude, -Self.highestLatitude, Self.highestLatitude)
             let box = box(spots, camera(M.point(latitude: place.latitude, longitude: place.longitude), distance))
-            place.latitude -= M.clamp(Double(box.midY - route.clear.midY) * perPoint * 0.8, -20, 20)
-            place.longitude += M.clamp(Double(box.midX - route.clear.midX) * perPoint * 0.8 / max(cos(place.latitude * .pi / 180), 0.3), -20, 20)
+            place.latitude -= M.clamp(Double(box.midY - clear.midY) * perPoint * 0.8, -20, 20)
+            place.longitude += M.clamp(Double(box.midX - clear.midX) * perPoint * 0.8 / max(cos(place.latitude * .pi / 180), 0.3), -20, 20)
         }
         return M.point(latitude: M.clamp(place.latitude, -Self.highestLatitude, Self.highestLatitude), longitude: place.longitude)
     }
 
-    private func fits(_ spots: [FlightFilmVector], _ distance: Double) -> Bool {
-        let camera = camera(centered(spots, distance), distance)
-        return route.clear.insetBy(dx: -2, dy: -2).contains(box(spots, camera)) && spots.allSatisfy { camera.facing($0) > 0.12 }
+    private func fits(_ spots: [FlightFilmVector], _ distance: Double, _ clear: CGRect) -> Bool {
+        let camera = camera(centered(spots, distance, clear), distance)
+        return clear.insetBy(dx: -2, dy: -2).contains(box(spots, camera)) && spots.allSatisfy { camera.facing($0) > 0.12 }
     }
 
     /// The nearest distance that shows both airports, or the farthest allowed.
     private func fit(_ leg: Leg) -> Double {
         let spots = spots(leg)
+        let clear = clear(leg)
         var far = log(farthest)
         // The close camera is not after the whole flight, but after a good part of it.
         let closer = options.camera == .close ? 1.45 : 1
-        guard fits(spots, farthest * closer) else { return farthest }
+        guard fits(spots, farthest * closer, clear) else { return farthest }
         var near = log(nearest)
-        guard !fits(spots, nearest * closer) else { return nearest }
+        guard !fits(spots, nearest * closer, clear) else { return nearest }
         for _ in 0..<14 {
             let middle = (near + far) / 2
-            if fits(spots, exp(middle) * closer) { far = middle } else { near = middle }
+            if fits(spots, exp(middle) * closer, clear) { far = middle } else { near = middle }
         }
         return exp(far)
     }
@@ -329,18 +338,19 @@ struct FlightFilmFraming {
 
     private func shot(_ leg: Leg, _ distance: Double) -> Shot {
         let all = spots(leg)
-        guard !fits(all, distance) else {
-            let target = centered(all, distance)
+        let clear = clear(leg)
+        guard !fits(all, distance, clear) else {
+            let target = centered(all, distance, clear)
             return Shot(leg: leg, distance: distance, begin: target, finish: target, turn: nil)
         }
         var part = 0.05
         var tooMuch = 1.0
         for _ in 0..<12 {
             let middle = (part + tooMuch) / 2
-            if fits(spots(leg, 0, middle), distance), fits(spots(leg, 1 - middle, 1), distance) { part = middle } else { tooMuch = middle }
+            if fits(spots(leg, 0, middle), distance, clear), fits(spots(leg, 1 - middle, 1), distance, clear) { part = middle } else { tooMuch = middle }
         }
-        let begin = centered(spots(leg, 0, part), distance)
-        let finish = centered(spots(leg, 1 - part, 1), distance)
+        let begin = centered(spots(leg, 0, part), distance, clear)
+        let finish = centered(spots(leg, 1 - part, 1), distance, clear)
         let path = (0...24).map { M.latitudeLongitude(M.slerp(places[leg.from].point, places[leg.to].point, Double($0) / 24)) }
         var turn: Double?
         if path.contains(where: { abs($0.latitude) > Self.highestLatitude }) {
