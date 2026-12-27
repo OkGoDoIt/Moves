@@ -241,3 +241,23 @@ then used on iPhone 17 (iOS 27.0).
 At the ending in story shape, the top-left list stands over the left of the globe and city
 labels there give way to it. Not inspected: larger text, a large phone, iPad, and any
 physical phone. Evidence is under `docs/qa/2026-12-26-flight-video-places/`.
+
+## December 26 record: the flight video, route by route (build 123)
+
+A second layout, now the default. Frames were drawn on the Mac by the app's own plan,
+painter, and Metal renderer, from invented years: 30 mixed flights (short hops, Europe,
+oceans, the date line), 20 flights, 21 with layovers, and 92 on 46 round trips. They were
+looked at one by one and 0.3 seconds apart over several flights in a row.
+
+| Flow | Observed result |
+|---|---|
+| Three flights in a row, 9:16 | One name at a time; it changes in the first third of a second of each flight. Both airports stay in view between the headline and the numbers. |
+| Motion, 30 flights at Standard | 84 seconds, 2.5 a flight. The view doubles or halves in size at most 1.24 times a second (2.62 in Whole year), and the picture moves at most 1,078 points a second (3,902). |
+| Every shape and style | Headline, tags, and numbers read on all five styles. In 16:9 the words stand at the left and the route at the right. |
+| Long names | Two lines, never cut off. The code tags give way when there are no codes. |
+| List of places | Lines above the numbers; in 16:9 under the headline. The route keeps clear of both. |
+| Both units, layovers labeled or hidden, no numbers, no date | The rows close up. A hidden layover has no headline of its own. |
+| 92 flights, and videos held to 15 and 30 seconds | Dashes become a bar. Under a second a flight the codes go, and some flights pass without a name. |
+| Whole year | 35 videos compared frame by frame with build 122's code: identical. |
+
+Evidence is under `docs/qa/2026-12-26-flight-video-route-by-route/`.
