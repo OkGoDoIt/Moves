@@ -26,8 +26,8 @@ final class FlightFilmPainter {
     private let labelsOnlyNewPlaces: Bool
     private let stopOnlyPlaces: Set<Int>
     private let block: Block
-    /// Labels stop where the numbers begin; beside them there is room to the bottom.
-    private let labelBottom: Double
+    /// The names of the places reached so far, when asked for.
+    private let list: FlightFilmPlaceList?
     /// Where each name sits beside its airport in the last picture.
     private lazy var finaleLabels: [FinaleLabel] = makeFinaleLabels()
 
@@ -54,9 +54,27 @@ final class FlightFilmPainter {
         var stays: Set<Int> = [plan.legs[0].from]
         for leg in plan.legs where !leg.isPassedThrough { stays.insert(leg.to) }
         stopOnlyPlaces = Set(plan.places.indices).subtracting(stays)
-        block = Block(plan: plan, units: units)
-        labelBottom = layout.wordsAtSide ? layout.labelBottom : min(block.top - 38 * layout.wordsScale, layout.height - 160)
+        let block = Block(plan: plan, units: units)
+        self.block = block
+        // Without numbers, where they would have ended: the apps' own buttons are below.
+        let floor = block.hasRows ? block.top - 32 * layout.wordsScale : layout.wordsTop + 320 * layout.wordsScale
+        list = FlightFilmPlaceList(plan: plan, floor: floor, moreText: { FlightFilmCopyKey.placeListMore.text(["count": YearReviewFormat.count($0)]) }) {
+            Self.makeLine($0, Self.makeFont(style.pillFace, isBold: $1, $2)).width
+        }
     }
+
+    /// Where the words at the bottom begin: the numbers, or the names in lines above them.
+    private func wordsTop(at time: Double) -> Double {
+        guard let list, list.isAtBottom else { return block.top }
+        return min(list.frame(at: time).minY, block.top)
+    }
+
+    /// Labels stop where the words begin; beside them there is room to the bottom.
+    private func labelBottom(at time: Double) -> Double {
+        layout.wordsAtSide ? layout.labelBottom : min(wordsTop(at: time) - 38 * layout.wordsScale, layout.height - 160)
+    }
+
+    private var hasWordsBelow: Bool { block.hasRows || list?.isAtBottom == true }
 
     func paint(at time: Double, camera: FlightFilmCamera, in context: CGContext, scale: Double) {
         let readout = plan.readout(at: time)
@@ -74,6 +92,7 @@ final class FlightFilmPainter {
         }
         if plan.options.showsTitle { paintTitle(at: time, in: context, scale: scale) }
         paintNumbers(readout, at: time, in: context)
+        paintPlaceList(at: time, in: context, scale: scale)
     }
 
     // MARK: On the globe
@@ -277,6 +296,7 @@ final class FlightFilmPainter {
             labels.append(Label(place: leg.to, note: note, alpha: alpha, isSmall: isShort,
                                 isAbove: next.map { leavesDownward($0, camera: camera) } ?? false))
         }
+        let labelBottom = labelBottom(at: time)
         for label in labels.sorted(by: { $0.alpha < $1.alpha }) {
             let spot = plan.places[label.place].point * 1.001
             guard camera.sees(spot) else { continue }
@@ -284,16 +304,34 @@ final class FlightFilmPainter {
             guard place.y > layout.labelTop, place.y < labelBottom, place.x > -60, place.x < layout.width + 60 else { continue }
             let size = label.isSmall ? 0.8 : 1
             let y = label.isAbove ? place.y - 62 - 74 * size : place.y + 62
-            paintPill(text(for: plan.places[label.place]), note: label.note, flag: flag(for: plan.places[label.place]),
-                      alpha: label.alpha * clearOfNumbers(y + 74 * size),
-                      center: place.x, top: y, anchor: CGPoint(x: place.x, y: place.y + (label.isAbove ? -10 : 10)), size: size, in: context)
+            let name = text(for: plan.places[label.place])
+            let flag = flag(for: plan.places[label.place])
+            let width = pillWidth(name, note: label.note, hasFlag: flag != nil, size: size)
+            let beside = clearOfList(center: place.x, width: width, top: y, height: 74 * size, at: time)
+            paintPill(name, note: label.note, flag: flag,
+                      alpha: label.alpha * clearOfNumbers(y + 74 * size, at: time) * beside.opacity,
+                      center: beside.center, top: y, anchor: CGPoint(x: place.x, y: place.y + (label.isAbove ? -10 : 10)), size: size, in: context)
         }
     }
 
     /// A label carried down by the camera is gone before its bottom edge reaches the numbers.
-    private func clearOfNumbers(_ bottom: Double) -> Double {
-        guard !layout.wordsAtSide, block.hasRows else { return 1 }
-        return 1 - M.step(block.top - 70, block.top - 10, bottom)
+    private func clearOfNumbers(_ bottom: Double, at time: Double) -> Double {
+        guard !layout.wordsAtSide, hasWordsBelow else { return 1 }
+        let top = wordsTop(at: time)
+        return 1 - M.step(top - 70, top - 10, bottom)
+    }
+
+    /// A label beside the list of places moves over, and fades where there is no room to.
+    private func clearOfList(center: Double, width: Double, top: Double, height: Double, at time: Double) -> (center: Double, opacity: Double) {
+        guard let list, !list.isAtBottom || layout.wordsAtSide else { return (center, 1) }
+        let names = list.frame(at: time)
+        let edge = names.maxX + 20
+        let shared = min(top + height, names.maxY) - max(top, names.minY)
+        let near = M.step(-36, 12, shared)
+        let left = M.clamp(center - width / 2, 40, max(layout.width - 40 - width, 40))
+        guard near > 0, left < edge else { return (center, 1) }
+        let moved = M.mix(left, min(edge, max(layout.width - 40 - width, 40)), near)
+        return (moved + width / 2, 1 - near * M.step(0, 60, edge - moved - (1 - near) * (edge - left)))
     }
 
     /// The label goes on the side the next flight does not take, or it would cover the plane.
@@ -318,7 +356,11 @@ final class FlightFilmPainter {
     }
 
     private func flag(for place: FlightFilmPlan.Place) -> String? {
-        guard plan.options.showsFlags, let code = place.countryCode, code.count == 2 else { return nil }
+        flag(forCountry: place.countryCode)
+    }
+
+    private func flag(forCountry code: String?) -> String? {
+        guard plan.options.showsFlags, let code, code.count == 2 else { return nil }
         var flag = ""
         for letter in code.unicodeScalars {
             guard ("A"..."Z").contains(letter), let scalar = Unicode.Scalar(0x1F1A5 + letter.value) else { return nil }
@@ -395,7 +437,9 @@ final class FlightFilmPainter {
         let cameras = [0.3, 0.55, 0.8, 1].map { plan.camera(at: plan.finaleStart + length * $0) }
         let size = Self.finaleLabelSize
         let height = 74 * size
-        var taken: [[CGRect]] = Array(repeating: [], count: cameras.count)
+        // The list of places keeps its room; a name has to find its own.
+        let names = list.map { $0.frame(at: plan.duration).insetBy(dx: -12, dy: -12) }
+        var taken: [[CGRect]] = Array(repeating: names.map { [$0] } ?? [], count: cameras.count)
         // A name never sits on another airport's dot: it would read as that airport's name.
         let dots = cameras.map { camera in
             ranked.compactMap { place -> (Int, CGPoint)? in
@@ -427,7 +471,7 @@ final class FlightFilmPainter {
                 (side + 60, -height / 2 - 50), (-side - 60, -height / 2 - 50), (side + 60, -height / 2 + 50), (-side - 60, -height / 2 + 50),
                 (-side, -138 - height), (side, -138 - height), (-side, 120), (side, 120), (0, -210 - height), (0, 190),
             ]
-            let bounds = CGRect(x: 0, y: layout.labelTop * 0.6, width: layout.width, height: max(block.top - 40 - layout.labelTop * 0.6, 1))
+            let bounds = CGRect(x: 0, y: layout.labelTop * 0.6, width: layout.width, height: max(wordsTop(at: plan.duration) - 40 - layout.labelTop * 0.6, 1))
             let chosen = options.first { option in
                 let mine = boxes(option.0, option.1)
                 return mine.indices.allSatisfy { index in
@@ -458,7 +502,7 @@ final class FlightFilmPainter {
             let isBeside = abs(label.dy + 37 * Self.finaleLabelSize) < 1
             let anchor = isBeside ? CGPoint(x: at.x + (label.dx > 0 ? 9 : -9), y: at.y) : CGPoint(x: at.x, y: at.y + (isBelow ? 9 : -9))
             paintPill(text(for: place), note: nil, flag: flag(for: place),
-                      alpha: shown * M.step(0.02, 0.12, camera.facing(spot)) * clearOfNumbers(at.y + label.dy + 74 * Self.finaleLabelSize),
+                      alpha: shown * M.step(0.02, 0.12, camera.facing(spot)) * clearOfNumbers(at.y + label.dy + 74 * Self.finaleLabelSize, at: time),
                       center: at.x + label.dx, top: at.y + label.dy, anchor: anchor, size: Self.finaleLabelSize, in: context)
         }
     }
@@ -524,17 +568,63 @@ final class FlightFilmPainter {
 
     /// Darkens (or on paper lightens) the picture behind the words.
     private func paintShade(at time: Double, in context: CGContext) {
-        // Without numbers only the title needs it, and it goes with the title.
-        let strength = block.hasRows ? 1 : plan.options.showsTitle ? titleOpacity(at: time) : 0
+        paintListShade(at: time, in: context)
+        // Without words only the title needs it, and it goes with the title.
+        let strength = hasWordsBelow ? 1 : plan.options.showsTitle ? titleOpacity(at: time) : 0
         guard strength > 0, let gradient = gradient([style.shade.opacity(0), style.shade.opacity(strength)], [0, 1]) else { return }
         if layout.wordsAtSide {
             context.drawLinearGradient(gradient, start: CGPoint(x: 1000, y: 0), end: CGPoint(x: 350, y: 0),
                                        options: [.drawsAfterEndLocation])
         } else {
-            let edge = block.hasRows ? block.top + 54 * layout.wordsScale : layout.wordsTop
+            let edge = hasWordsBelow ? wordsTop(at: time) + 54 * layout.wordsScale : layout.wordsTop
             context.drawLinearGradient(gradient, start: CGPoint(x: 0, y: edge - 300 * layout.wordsScale),
                                        end: CGPoint(x: 0, y: edge + 110 * layout.wordsScale), options: [.drawsAfterEndLocation])
         }
+    }
+
+    /// A soft dark (on paper light) patch behind the names, thinning out toward the globe.
+    private func paintListShade(at time: Double, in context: CGContext) {
+        guard let list, !list.isAtBottom, !layout.wordsAtSide else { return }
+        let shown = M.step(plan.opening - 0.5, plan.opening, time)
+        let names = list.frame(at: time)
+        guard shown > 0, names.height > 0,
+              let gradient = gradient([style.shade.opacity(shown * 0.95), style.shade.opacity(shown * 0.8), style.shade.opacity(0)], [0, 0.45, 1]) else { return }
+        context.saveGState()
+        context.translateBy(x: 0, y: names.midY)
+        context.scaleBy(x: names.maxX * 1.45, y: names.height / 2 * 1.35 + 110)
+        context.drawRadialGradient(gradient, startCenter: .zero, startRadius: 0, endCenter: .zero, endRadius: 1, options: [])
+        context.restoreGState()
+    }
+
+    private func paintPlaceList(at time: Double, in context: CGContext, scale: Double) {
+        guard let list else { return }
+        let shown = M.step(plan.opening - 0.5, plan.opening, time)
+        guard shown > 0 else { return }
+        let face = style.pillFace
+        context.saveGState()
+        // An edge of the shade's color keeps the letters apart from routes and city lights.
+        context.setShadow(offset: .zero, blur: 9 * scale, color: color(style.shade, 1.2))
+        for mark in list.marks(at: time) where mark.opacity > 0.01 {
+            let spot = mark.spot
+            let listing = spot.id == FlightFilmPlaceList.more ? nil : plan.listings[spot.id]
+            let isCountry = listing?.kind == .country
+            let name = line(spot.text, face, isBold: isCountry, list.size)
+            let baseline = spot.y + list.rowHeight / 2 + name.capHeight / 2
+            var x = spot.x
+            context.setAlpha(shown * mark.opacity)
+            if spot.hasDot {
+                draw(line("·", face, isBold: true, list.size), x: x - list.size * 0.78, baseline: baseline, style.ink.opacity(0.6), in: context)
+            }
+            if isCountry, list.hasFlags {
+                if let flag = flag(forCountry: listing?.countryCode) {
+                    draw(line(flag, face, isBold: false, list.size * 0.95 / face.scale), x: x, baseline: baseline + list.size * 0.02, style.ink, in: context)
+                }
+                x += list.flagWidth
+            }
+            let settled = listing == nil ? style.ink.opacity(0.6) : isCountry || plan.options.placeList != .both ? style.ink : style.ink.opacity(0.82)
+            draw(name, x: x, baseline: baseline, settled.mixed(with: style.accent, mark.isNew), in: context)
+        }
+        context.restoreGState()
     }
 
     private func titleOpacity(at time: Double) -> Double {
@@ -726,11 +816,17 @@ final class FlightFilmPainter {
     }
 
     private func line(_ text: String, _ face: FlightFilmStyle.Face, isBold: Bool, _ size: Double, spacing: Double = 0) -> Line {
-        let name = isBold ? face.bold : face.regular
-        let points = size * face.scale
-        let key = "\(name) \(points)"
-        let font = fonts[key] ?? CTFontCreateWithName(name as CFString, points, nil)
+        let key = "\(isBold ? face.bold : face.regular) \(size * face.scale)"
+        let font = fonts[key] ?? Self.makeFont(face, isBold: isBold, size)
         fonts[key] = font
+        return Self.makeLine(text, font, spacing: spacing)
+    }
+
+    private static func makeFont(_ face: FlightFilmStyle.Face, isBold: Bool, _ size: Double) -> CTFont {
+        CTFontCreateWithName((isBold ? face.bold : face.regular) as CFString, size * face.scale, nil)
+    }
+
+    private static func makeLine(_ text: String, _ font: CTFont, spacing: Double = 0) -> Line {
         var attributes: [NSAttributedString.Key: Any] = [
             NSAttributedString.Key(kCTFontAttributeName as String): font,
             // The fill color is set on the context, so one line serves any color.

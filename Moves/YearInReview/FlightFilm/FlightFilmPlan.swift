@@ -77,6 +77,16 @@ struct FlightFilmPlan: Sendable {
         var day: Double
     }
 
+    /// A name in the growing list of places, from the first landing there.
+    struct Listing: Equatable, Sendable {
+        enum Kind: Equatable, Sendable { case country, city }
+
+        var kind: Kind
+        var name: String
+        var countryCode: String?
+        var time: Double
+    }
+
     /// The numbers at one moment.
     struct Readout: Equatable, Sendable {
         var meters: Double
@@ -109,6 +119,9 @@ struct FlightFilmPlan: Sendable {
     let places: [Place]
     let legs: [Leg]
     let landings: [Landing]
+    /// In the order they are reached, home first; empty unless the list is asked for. Its
+    /// countries are exactly the ones `landings` counts.
+    let listings: [Listing]
     let milestones: [Milestone]
     /// Place index → the moment it first shows.
     let placeTimes: [Int: Double]
@@ -272,6 +285,7 @@ struct FlightFilmPlan: Sendable {
             landings.append(Landing(countryCode: code, time: leg.end, isHome: false, day: leg.arrivalDay))
         }
         self.landings = landings
+        self.listings = Self.listings(places: places, legs: legs, landings: landings, list: options.placeList)
 
         var milestones: [Milestone] = []
         var lap = 1
@@ -287,6 +301,33 @@ struct FlightFilmPlan: Sendable {
 
         self.track = Self.cameraTrack(places: places, legs: legs, layout: layout, options: options,
                                       opening: opening, finaleStart: clock, duration: clock + finale)
+    }
+
+    /// Home, then every country that counts and every city in one, at the first landing there.
+    private static func listings(
+        places: [Place], legs: [Leg], landings: [Landing], list: FlightFilmOptions.PlaceList
+    ) -> [Listing] {
+        guard list != .none else { return [] }
+        var listings: [Listing] = []
+        var countries: Set<String> = []
+        var cities: Set<String> = []
+        func arrive(_ place: Place, at time: Double) {
+            let code = place.countryCode
+            if let code {
+                guard landings.contains(where: { $0.countryCode == code && ($0.time <= time || $0.isHome) }) else { return }
+                if list.hasCountries, countries.insert(code).inserted {
+                    listings.append(Listing(kind: .country, name: YearReviewFormat.countryTitle(code: code), countryCode: code, time: time))
+                }
+            }
+            // Two airports of one city are one city.
+            let city = "\(code ?? "")|\(place.name.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil))"
+            if list.hasCities, cities.insert(city).inserted {
+                listings.append(Listing(kind: .city, name: place.name, countryCode: code, time: time))
+            }
+        }
+        arrive(places[legs[0].from], at: 0)
+        for leg in legs where leg.kind != .hidden && !leg.isPassedThrough { arrive(places[leg.to], at: leg.end) }
+        return listings
     }
 
     /// The flights the options leave in, in order of departure.

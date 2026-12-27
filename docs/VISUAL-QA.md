@@ -220,3 +220,23 @@ Export times are from the simulator, where memory peaked near 520 MB for HD. 4K 
 hardware encoder and says nothing about a phone. Not inspected: a large phone, iPad, and any
 physical phone. Evidence, all from the invented year, is under
 `docs/qa/2026-12-25-flight-video/`.
+
+## December 26 record: layovers and the list of places (build 122)
+
+Two new settings of the flight video. Stills of every style and shape, with the list at
+the top left and at the bottom, were looked at early, midway, late, and at the end, with
+an invented year of layovers and one of 46 round trips through 34 countries. The settings were
+then used on iPhone 17 (iOS 27.0).
+
+| Flow | Observed result |
+|---|---|
+| Layovers: hide, label, count as visits | No label, a small LAYOVER label, or a full label with its date. The invented year counts 9 countries in the first two and 14 in the third. |
+| List of places: countries and cities, top left | A name comes in when the plane lands. 14 countries are listed at the end, and the count says 14. |
+| List at the bottom | Names flow in lines above the numbers; a country stays on the line of its first city. |
+| Busy year | Two columns, then "+N" for the names that left. Names overlapped for a moment when the oldest left; they now leave, close up, and come in one after another. |
+| Place names off, flags off, long names | The list stands alone, without gaps for flags; a long name ends in "…". |
+| Save | HD, 40 seconds, 68 MB; the list in the file matches the preview. |
+
+At the ending in story shape, the top-left list stands over the left of the globe and city
+labels there give way to it. Not inspected: larger text, a large phone, iPad, and any
+physical phone. Evidence is under `docs/qa/2026-12-26-flight-video-places/`.

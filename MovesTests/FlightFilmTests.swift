@@ -139,6 +139,110 @@ final class FlightFilmTests: XCTestCase {
         XCTAssertEqual(try film(.visit, counted: ["PT"]).landings.map(\.countryCode), ["PT", "GB"])
     }
 
+    // MARK: The list of places
+
+    private func film(_ stats: YearReviewStats, counted: Set<String> = [], _ change: (inout FlightFilmOptions) -> Void) throws -> FlightFilmPlan {
+        var options = FlightFilmOptions()
+        change(&options)
+        return try XCTUnwrap(FlightFilmPlan(flights: stats.air.flights, year: stats.year, countedCountries: counted, options: options))
+    }
+
+    func testThePlacesAreListedInOrderAndOnce() throws {
+        XCTAssertEqual(try film(.sampleLayovers) { _ in }.listings, [], "Off until it is asked for")
+        let cities = try film(.sampleLayovers) { $0.placeList = .cities }
+        XCTAssertEqual(cities.listings.map(\.name), [
+            "Lisbon", "Mexico City", "Narita", "Sapporo", "Tokyo", "Sydney", "Auckland", "London", "New York", "Montréal", "Cape Town",
+        ])
+        XCTAssertEqual(cities.listings.map(\.time), cities.listings.map(\.time).sorted())
+        XCTAssertEqual(cities.listings[1].time, cities.legs[1].end)
+        // London and New York were each reached and left through two airports.
+        let visits = try film(.sampleLayovers) {
+            $0.placeList = .both
+            $0.shortStops = .visit
+        }
+        XCTAssertEqual(visits.listings.prefix(4).map(\.name), [YearReviewFormat.countryTitle(code: "PT"), "Lisbon",
+                                                               YearReviewFormat.countryTitle(code: "ES"), "Madrid"])
+        XCTAssertEqual(Set(visits.listings.map { "\($0.kind) \($0.name)" }).count, visits.listings.count)
+        XCTAssertTrue(Set(["Istanbul", "Singapore", "Doha", "Paris"]).isSubset(of: visits.listings.map(\.name)))
+    }
+
+    /// The names on screen and the number under them are one count.
+    func testAsManyCountriesAreListedAsCounted() throws {
+        for stops in FlightFilmOptions.ShortStops.allCases {
+            for counted in [Set<String>(), ["PT", "MX", "JP", "AU", "US"]] {
+                for list in [FlightFilmOptions.PlaceList.countries, .both] {
+                    let plan = try film(.sampleLayovers, counted: counted) {
+                        $0.placeList = list
+                        $0.shortStops = stops
+                    }
+                    let countries = plan.listings.filter { $0.kind == .country }
+                    for step in 0...300 {
+                        let time = plan.duration * Double(step) / 300
+                        XCTAssertEqual(countries.filter { $0.time <= time }.count, plan.readout(at: time).countries, "\(stops) at \(time)")
+                    }
+                    let known = Set(countries.compactMap(\.countryCode))
+                    XCTAssertTrue(plan.listings.allSatisfy { known.contains($0.countryCode ?? "") }, "No city outside a counted country")
+                }
+            }
+        }
+    }
+
+    /// Every arrangement keeps to its room, shows the newest name, and accounts for the rest.
+    func testTheListFitsHoweverLongTheYear() throws {
+        for stats in [YearReviewStats.sampleLayovers, .sampleBusy] {
+            for shape in FlightFilmOptions.Shape.allCases {
+                for list in FlightFilmOptions.PlaceList.allCases where list != .none {
+                    for spot in FlightFilmOptions.PlaceListSpot.allCases {
+                        let plan = try film(stats) {
+                            $0.shape = shape
+                            $0.placeList = list
+                            $0.placeListSpot = spot
+                        }
+                        let floor = plan.layout.wordsTop - 60
+                        let names = try XCTUnwrap(FlightFilmPlaceList(plan: plan, floor: floor, moreText: { "+\($0)" }) { text, _, size in
+                            Double(text.count) * size * 0.55
+                        })
+                        let what = "\(shape) \(list) \(spot)"
+                        for arrangement in names.arrangements {
+                            let joined = plan.listings.indices.filter { plan.listings[$0].time <= arrangement.time }
+                            let shown = arrangement.spots.map(\.id).filter { $0 != FlightFilmPlaceList.more }
+                            XCTAssertEqual(shown.count + arrangement.left, joined.count, what)
+                            XCTAssertEqual(Set(shown).count, shown.count, what)
+                            XCTAssertTrue(shown.contains(joined.last ?? -9), what)
+                            XCTAssertGreaterThanOrEqual(arrangement.frame.minY, min(plan.layout.labelTop, 72), what)
+                            XCTAssertLessThanOrEqual(arrangement.frame.maxY, floor + 0.01, what)
+                            XCTAssertLessThanOrEqual(arrangement.frame.maxX, plan.layout.width - 60, what)
+                            let places = arrangement.spots.map { "\(Int($0.x)) \(Int($0.y))" }
+                            XCTAssertEqual(Set(places).count, places.count, "Two names in one place: \(what)")
+                        }
+                        // While the list changes, no two names can be read on top of each other.
+                        for change in names.arrangements.dropFirst() {
+                            for step in stride(from: 0.02, to: 0.5, by: 0.06) {
+                                let seen = names.marks(at: change.time + step).filter { $0.opacity > 0.3 }.map(\.spot)
+                                for (index, one) in seen.enumerated() {
+                                    for other in seen[(index + 1)...] where abs(one.y - other.y) < 12 && abs(one.x - other.x) < 12 {
+                                        XCTFail("\(one.text) over \(other.text): \(what)")
+                                    }
+                                }
+                            }
+                        }
+                        if stats.air.flights.count < 30, spot == .topLeft { XCTAssertEqual(names.arrangements.last?.left, 0, what) }
+                        XCTAssertEqual(names.marks(at: plan.duration).count, names.arrangements.last?.spots.count, what)
+                    }
+                }
+            }
+        }
+    }
+
+    func testTheListsSettingsAreRead() throws {
+        let older = try JSONDecoder().decode(FlightFilmOptions.self, from: Data(#"{"look":"gold"}"#.utf8))
+        XCTAssertEqual(older.placeList, .none)
+        XCTAssertEqual(older.placeListSpot, .topLeft)
+        let newer = try JSONDecoder().decode(FlightFilmOptions.self, from: Data(#"{"placeList":"both","placeListSpot":"bottom"}"#.utf8))
+        XCTAssertEqual(newer.placeList, .both)
+        XCTAssertEqual(newer.placeListSpot, .bottom)
+    }
+
     func testTheOldLayoverSwitchIsRead() throws {
         func stops(_ json: String) throws -> FlightFilmOptions.ShortStops {
             try JSONDecoder().decode(FlightFilmOptions.self, from: Data(json.utf8)).shortStops
@@ -438,6 +542,38 @@ final class FlightFilmTests: XCTestCase {
         try write("option-fewrows", few, moments(few.plan))
         let both = try scene(FlightFilmOptions(), units: .both(first: .miles))
         try write("option-bothunits", both, moments(both.plan))
+        // The list of places: early, in the middle, and at the end.
+        func along(_ plan: FlightFilmPlan) -> [(String, Double)] {
+            [0.14, 0.5, 0.86].enumerated().map { ("\($0.offset + 1)", plan.opening + (plan.finaleStart - plan.opening) * $0.element) }
+                + [("4end", plan.duration - 0.1)]
+        }
+        func list(_ name: String, _ stats: YearReviewStats, _ change: (inout FlightFilmOptions) -> Void) throws {
+            var options = FlightFilmOptions()
+            options.placeList = .both
+            change(&options)
+            let scene = try scene(options, stats: stats)
+            try write("list-\(name)", scene, along(scene.plan))
+        }
+        for shape in FlightFilmOptions.Shape.allCases {
+            for spot in FlightFilmOptions.PlaceListSpot.allCases {
+                try list("\(shape.rawValue)-\(spot.rawValue)", .sampleLayovers) { $0.shape = shape; $0.placeListSpot = spot }
+                try list("busy-\(shape.rawValue)-\(spot.rawValue)", .sampleBusy) { $0.shape = shape; $0.placeListSpot = spot }
+            }
+        }
+        for look in FlightFilmOptions.Look.allCases {
+            try list("look-\(look.rawValue)", .sampleLayovers) { $0.look = look }
+            try list("look-\(look.rawValue)-bottom", .sampleLayovers) { $0.look = look; $0.placeListSpot = .bottom; $0.placeList = .cities }
+        }
+        try list("countries", .sampleLayovers) { $0.placeList = .countries; $0.shortStops = .visit }
+        try list("nolabels", .sampleLayovers) { $0.placeNames = .none; $0.showsFlags = false }
+        try list("longnames", .sampleLongNames) { _ in }
+        for stops in FlightFilmOptions.ShortStops.allCases {
+            var options = FlightFilmOptions()
+            options.shortStops = stops
+            let scene = try scene(options, stats: .sampleLayovers)
+            let madrid = scene.plan.legs[0]
+            try write("stops-\(stops.rawValue)", scene, [("landed", madrid.end + madrid.hold * 0.6), ("end", scene.plan.duration - 0.1)])
+        }
         let names = try? scene(FlightFilmOptions(), stats: .sampleLongNames)
         if let names { try write("option-longnames", names, moments(names.plan)) }
 

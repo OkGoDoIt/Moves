@@ -30,8 +30,10 @@ struct FlightFilmSettingsForm: View {
             }
             Section {
                 picker(.placeNames, $model.options.placeNames) { $0.title }
-                if model.options.placeNames != .none {
+                if model.options.placeNames != .none || model.options.placeList.hasCountries {
                     toggle(.flags, $model.options.showsFlags)
+                }
+                if model.options.placeNames != .none {
                     toggle(.arrivalDates, $model.options.showsArrivalDates)
                 }
                 picker(.stopovers, $model.options.shortStops) { $0.title }
@@ -51,6 +53,10 @@ struct FlightFilmSettingsForm: View {
                 if model.options.showsTitle || model.options.showsFinale {
                     TextField(FlightFilmCopyKey.titleField.text(), text: $model.options.title, prompt: Text(FlightFilmCopyKey.title.text()))
                         .submitLabel(.done)
+                }
+                picker(.placeList, $model.options.placeList) { $0.title }
+                if model.options.placeList != .none {
+                    picker(.placeListSpot, $model.options.placeListSpot) { $0.title }
                 }
                 toggle(.showDate, $model.options.showsDate)
                 toggle(.showDistance, $model.options.showsDistance)
@@ -274,6 +280,21 @@ extension FlightFilmOptions.ShortStops {
         case .visit: return FlightFilmCopyKey.stopoversVisit.text()
         }
     }
+}
+
+extension FlightFilmOptions.PlaceList {
+    var title: String {
+        switch self {
+        case .none: return FlightFilmCopyKey.placeListNone.text()
+        case .countries: return FlightFilmCopyKey.placeListCountries.text()
+        case .cities: return FlightFilmCopyKey.placeListCities.text()
+        case .both: return FlightFilmCopyKey.placeListBoth.text()
+        }
+    }
+}
+
+extension FlightFilmOptions.PlaceListSpot {
+    var title: String { (self == .topLeft ? FlightFilmCopyKey.placeListTopLeft : .placeListBottom).text() }
 }
 
 extension FlightFilmOptions.Quality {

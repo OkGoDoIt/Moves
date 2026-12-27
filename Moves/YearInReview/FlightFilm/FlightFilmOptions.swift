@@ -76,6 +76,21 @@ struct FlightFilmOptions: Codable, Equatable, Sendable {
         var id: String { rawValue }
     }
 
+    /// The list of places that grows as the year goes on.
+    enum PlaceList: String, Codable, CaseIterable, Identifiable, Sendable {
+        case none, countries, cities, both
+        var id: String { rawValue }
+        var hasCountries: Bool { self == .countries || self == .both }
+        var hasCities: Bool { self == .cities || self == .both }
+    }
+
+    enum PlaceListSpot: String, Codable, CaseIterable, Identifiable, Sendable {
+        case topLeft
+        /// In lines above the numbers.
+        case bottom
+        var id: String { rawValue }
+    }
+
     enum Quality: String, Codable, CaseIterable, Identifiable, Sendable {
         case hd, uhd
         var id: String { rawValue }
@@ -103,6 +118,8 @@ struct FlightFilmOptions: Codable, Equatable, Sendable {
     var showsFlags = true
     var showsArrivalDates = true
     var shortStops: ShortStops = .label
+    var placeList: PlaceList = .none
+    var placeListSpot: PlaceListSpot = .topLeft
     var lightsUpCountries = true
     var showsMilestones = true
     var showsPlane = true
@@ -151,6 +168,8 @@ struct FlightFilmOptions: Codable, Equatable, Sendable {
         let older = try? decoder.container(keyedBy: OlderKeys.self)
         let named = (try? older?.decodeIfPresent(Bool.self, forKey: .showsStopovers)) ?? true
         shortStops = read(.shortStops, named ? .label : .hide)
+        placeList = read(.placeList, .none)
+        placeListSpot = read(.placeListSpot, .topLeft)
         lightsUpCountries = read(.lightsUpCountries, true)
         showsMilestones = read(.showsMilestones, true)
         showsPlane = read(.showsPlane, true)

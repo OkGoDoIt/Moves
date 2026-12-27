@@ -465,7 +465,12 @@ private struct FlightFilmYearView: View {
     private var stats: YearReviewStats? {
         #if DEBUG
         // Screenshot agents: the simulator's demo days have no flights.
-        if ProcessInfo.processInfo.environment["MOVES_FLIGHT_VIDEO_SAMPLE"] == "1" { return .sample }
+        switch ProcessInfo.processInfo.environment["MOVES_FLIGHT_VIDEO_SAMPLE"] {
+        case "1": return .sample
+        case "layovers": return .sampleLayovers
+        case "busy": return .sampleBusy
+        default: break
+        }
         #endif
         return session.stats
     }

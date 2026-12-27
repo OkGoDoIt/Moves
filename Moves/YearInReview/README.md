@@ -81,13 +81,20 @@ from a prototype on Dec 26, 2026; change it only when asked.
 | `FlightFilmStyle` | The five looks |
 | `FlightFilmLines` | Routes and country outlines as straight pieces for the graphics chip |
 | `FlightFilmShaders`, `FlightFilmRenderer` | The globe (each pixel's ray against a sphere) and the lines, in Metal |
-| `FlightFilmPainter` | Plane, labels, title, and numbers, in Core Graphics on the same buffer |
+| `FlightFilmPlaceList` | Where each name of the growing list of places stands at any moment |
+| `FlightFilmPainter` | Plane, labels, title, numbers, and the list of places, in Core Graphics on the same buffer |
 | `FlightFilmExporter` | H.264 at 1080, HEVC at 4K, on a queue of its own |
 | `FlightFilmModel`, `FlightFilmView`, `FlightFilmSettings` | The screen |
 
 - **Privacy:** airports, cities, countries, and dates only. No recorded route reaches it.
 - A layover is under 6 hours, a stopover under 16 (`YearReviewRules.minimumCityStay`).
-  Neither adds a country to the count, as in the story.
+  Neither adds a country to the count, as in the story. Customize → Layovers can hide
+  them, label them (the default), or count them as visits; the choice is this video's alone.
+- Customize → List of places (off by default) lists countries, cities, or both as the plane
+  first lands there. `FlightFilmPlan.listings` decides what is on it by the same rule as the
+  number of countries, so the two always agree; home is in both. When a year is too long for
+  the room, names get a little smaller, then a second column starts, then the oldest leave
+  and a "+N" counts them.
 - A flight that leaves from somewhere else than the last one landed is joined by a dotted
   line up to 1,500 km; farther than that only the camera moves.
 - iOS lets no app draw with Metal in the background: leaving Moves stops an export, and it
@@ -100,7 +107,8 @@ from a prototype on Dec 26, 2026; change it only when asked.
   `TEST_RUNNER_FLIGHT_FILM_RENDER_DIR=<folder> xcodebuild test … -only-testing:MovesTests/FlightFilmTests/testRenderStillsToFolder`.
   On screen: `SIMCTL_CHILD_MOVES_START_TAB=insights` and
   `SIMCTL_CHILD_MOVES_OPEN_FLIGHT_VIDEO=2026` with
-  `SIMCTL_CHILD_MOVES_FLIGHT_VIDEO_SAMPLE=1` (Debug; the demo days have no flights).
+  `SIMCTL_CHILD_MOVES_FLIGHT_VIDEO_SAMPLE=1` (Debug; the demo days have no flights), or
+  `=layovers` or `=busy` for a year with many layovers or 46 round trips.
 - The simulator's Metal ends the app when asked for a 16-bit color texture, so the day
   picture takes four bytes a pixel there and two on a phone.
 

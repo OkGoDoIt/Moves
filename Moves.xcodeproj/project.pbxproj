@@ -338,6 +338,7 @@
 		FC00000140C000010000000B /* FlightFilmModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC00000140C000010000000A /* FlightFilmModel.swift */; };
 		FC00000140C000010000000D /* FlightFilmOptions.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC00000140C000010000000C /* FlightFilmOptions.swift */; };
 		FC00000140C000010000000F /* FlightFilmPainter.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC00000140C000010000000E /* FlightFilmPainter.swift */; };
+		FC00000140C000010000002D /* FlightFilmPlaceList.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC00000140C000010000002C /* FlightFilmPlaceList.swift */; };
 		FC00000140C0000100000011 /* FlightFilmPlan.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC00000140C0000100000010 /* FlightFilmPlan.swift */; };
 		FC00000140C0000100000013 /* FlightFilmRenderer.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC00000140C0000100000012 /* FlightFilmRenderer.swift */; };
 		FC00000140C0000100000015 /* FlightFilmSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC00000140C0000100000014 /* FlightFilmSettings.swift */; };
@@ -774,6 +775,7 @@
 		FC00000140C000010000000A /* FlightFilmModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FlightFilmModel.swift; sourceTree = "<group>"; };
 		FC00000140C000010000000C /* FlightFilmOptions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FlightFilmOptions.swift; sourceTree = "<group>"; };
 		FC00000140C000010000000E /* FlightFilmPainter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FlightFilmPainter.swift; sourceTree = "<group>"; };
+		FC00000140C000010000002C /* FlightFilmPlaceList.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FlightFilmPlaceList.swift; sourceTree = "<group>"; };
 		FC00000140C0000100000010 /* FlightFilmPlan.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FlightFilmPlan.swift; sourceTree = "<group>"; };
 		FC00000140C0000100000012 /* FlightFilmRenderer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FlightFilmRenderer.swift; sourceTree = "<group>"; };
 		FC00000140C0000100000014 /* FlightFilmSettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FlightFilmSettings.swift; sourceTree = "<group>"; };
@@ -1277,6 +1279,7 @@
 				FC00000140C000010000000A /* FlightFilmModel.swift */,
 				FC00000140C000010000000C /* FlightFilmOptions.swift */,
 				FC00000140C000010000000E /* FlightFilmPainter.swift */,
+				FC00000140C000010000002C /* FlightFilmPlaceList.swift */,
 				FC00000140C0000100000010 /* FlightFilmPlan.swift */,
 				FC00000140C0000100000012 /* FlightFilmRenderer.swift */,
 				FC00000140C0000100000014 /* FlightFilmSettings.swift */,
@@ -1873,6 +1876,7 @@
 				FC00000140C000010000000B /* FlightFilmModel.swift in Sources */,
 				FC00000140C000010000000D /* FlightFilmOptions.swift in Sources */,
 				FC00000140C000010000000F /* FlightFilmPainter.swift in Sources */,
+				FC00000140C000010000002D /* FlightFilmPlaceList.swift in Sources */,
 				FC00000140C0000100000011 /* FlightFilmPlan.swift in Sources */,
 				FC00000140C0000100000013 /* FlightFilmRenderer.swift in Sources */,
 				FC00000140C0000100000015 /* FlightFilmSettings.swift in Sources */,
@@ -2122,7 +2126,7 @@
 				CLANG_ENABLE_OBJC_WEAK = NO;
 				CODE_SIGN_ENTITLEMENTS = QuickLookThumbnails/QuickLookThumbnails.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 121;
+				CURRENT_PROJECT_VERSION = 122;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = QuickLookThumbnails/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
@@ -2145,7 +2149,7 @@
 				CLANG_ENABLE_OBJC_WEAK = NO;
 				CODE_SIGN_ENTITLEMENTS = QuickLookThumbnails/QuickLookThumbnails.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 121;
+				CURRENT_PROJECT_VERSION = 122;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = QuickLookThumbnails/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
@@ -2294,7 +2298,7 @@
 				ASSETCATALOG_COMPILER_INCLUDE_ALL_APPICON_ASSETS = YES;
 				CODE_SIGN_ENTITLEMENTS = Moves/Moves.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 121;
+				CURRENT_PROJECT_VERSION = 122;
 				DEVELOPMENT_ASSET_PATHS = "\"Moves/Preview Content\"";
 				ENABLE_PREVIEWS = YES;
 				ENABLE_USER_SCRIPT_SANDBOXING = NO;
@@ -2343,7 +2347,7 @@
 				ASSETCATALOG_COMPILER_INCLUDE_ALL_APPICON_ASSETS = YES;
 				CODE_SIGN_ENTITLEMENTS = Moves/Moves.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 121;
+				CURRENT_PROJECT_VERSION = 122;
 				DEVELOPMENT_ASSET_PATHS = "\"Moves/Preview Content\"";
 				ENABLE_PREVIEWS = YES;
 				ENABLE_USER_SCRIPT_SANDBOXING = NO;
@@ -2391,7 +2395,7 @@
 				CLANG_ENABLE_OBJC_WEAK = NO;
 				CODE_SIGN_ENTITLEMENTS = QuickLookPreview/QuickLookPreview.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 121;
+				CURRENT_PROJECT_VERSION = 122;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = QuickLookPreview/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
@@ -2463,7 +2467,7 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_ENTITLEMENTS = "Moves Watch App/MovesWatch.entitlements";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 121;
+				CURRENT_PROJECT_VERSION = 122;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = "Moves Watch App/Info.plist";
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -2489,7 +2493,7 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_ENTITLEMENTS = "Moves Watch App/MovesWatch.entitlements";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 121;
+				CURRENT_PROJECT_VERSION = 122;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = "Moves Watch App/Info.plist";
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -2515,7 +2519,7 @@
 				APPLICATION_EXTENSION_API_ONLY = YES;
 				CODE_SIGN_ENTITLEMENTS = "Moves Widgets/MovesWidgets.entitlements";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 121;
+				CURRENT_PROJECT_VERSION = 122;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = "Moves Widgets/MovesWidgets-Info.plist";
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -2541,7 +2545,7 @@
 				APPLICATION_EXTENSION_API_ONLY = YES;
 				CODE_SIGN_ENTITLEMENTS = "Moves Widgets/MovesWidgets.entitlements";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 121;
+				CURRENT_PROJECT_VERSION = 122;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = "Moves Widgets/MovesWidgets-Info.plist";
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -2567,7 +2571,7 @@
 				APPLICATION_EXTENSION_API_ONLY = YES;
 				CODE_SIGN_ENTITLEMENTS = "Moves Widgets/MovesWidgets.entitlements";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 121;
+				CURRENT_PROJECT_VERSION = 122;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = "Moves Widgets/MovesWidgets-Info.plist";
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -2594,7 +2598,7 @@
 				APPLICATION_EXTENSION_API_ONLY = YES;
 				CODE_SIGN_ENTITLEMENTS = "Moves Widgets/MovesWidgets.entitlements";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 121;
+				CURRENT_PROJECT_VERSION = 122;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = "Moves Widgets/MovesWidgets-Info.plist";
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -2622,7 +2626,7 @@
 				CLANG_ENABLE_OBJC_WEAK = NO;
 				CODE_SIGN_ENTITLEMENTS = QuickLookPreview/QuickLookPreview.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 121;
+				CURRENT_PROJECT_VERSION = 122;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = QuickLookPreview/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 26.0;

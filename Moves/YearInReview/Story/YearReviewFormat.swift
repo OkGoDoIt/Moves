@@ -92,6 +92,11 @@ enum YearReviewFormat {
         shortTitles[country.id] ?? country.name
     }
 
+    /// The same from an ISO code alone.
+    static func countryTitle(code: String) -> String {
+        shortTitles[code] ?? Locale.current.localizedString(forRegionCode: code) ?? code
+    }
+
     /// A country inside a sentence, with "the" where English wants it ("in the US").
     static func countryInSentence(_ country: YearReviewStats.Country) -> String {
         sentenceNames[country.id] ?? country.name

@@ -13,6 +13,12 @@ extension YearReviewStats {
     /// Two countries where the first leads in days and cities, with names that test fitting.
     static let sampleLongNames: YearReviewStats = YearReviewSampleBuilder.longNames()
 
+    /// Trips with layovers and stopovers, some in countries never stayed in.
+    static let sampleLayovers: YearReviewStats = YearReviewSampleBuilder.layovers()
+
+    /// Ninety flights to forty-six cities.
+    static let sampleBusy: YearReviewStats = YearReviewSampleBuilder.busy()
+
     /// A year with movement but no stay long enough to count a city.
     static let sampleNoCities: YearReviewStats = YearReviewSampleBuilder.noCities()
 
@@ -285,6 +291,50 @@ enum YearReviewSampleBuilder {
                 identifiedGroundFraction: 1, uncheckedFlightCount: 2, ledgerOnlyFlightCount: 0,
                 questionsAnswered: 0, questionsOpen: 1)
         )
+    }
+
+    /// Real airports, invented trips. "12 LIS MAD+2 MEX": on day 12 to Madrid, two hours
+    /// there, then on to Mexico City.
+    static func itinerary(_ trips: [String]) -> YearReviewStats {
+        var stats = full()
+        // Every country a trip stops in counts, as if each were a proper stay.
+        stats.countries = []
+        guard let index = AirportIndex.bundled else { return stats }
+        let newYear = Date(timeIntervalSince1970: 1_767_225_600)
+        var flights: [YearReviewStats.Flight] = []
+        for trip in trips {
+            var words = trip.split(separator: " ").map(String.init)
+            guard words.count > 2, let day = Double(words.removeFirst()) else { continue }
+            var clock = newYear.addingTimeInterval(day * 86_400 + 9 * 3_600)
+            for (from, to) in zip(words, words.dropFirst()) {
+                let parts = to.split(separator: "+")
+                guard let a = index.airport(code: String(from.prefix(3))), let b = index.airport(code: String(to.prefix(3))) else { continue }
+                let ends = [a, b].map { airport($0.code, $0.city, $0.latitude, $0.longitude, $0.countryCode) }
+                let meters = YearReviewFormat.meters(from: ends[0], to: ends[1])
+                let arrival = clock.addingTimeInterval(meters / 230 + 2_400)
+                flights.append(YearReviewStats.Flight(
+                    id: "trip-\(flights.count)", departure: clock, arrival: arrival, from: ends[0], to: ends[1], meters: meters,
+                    flightNumber: nil, source: .ledger))
+                clock = arrival.addingTimeInterval((parts.count > 1 ? Double(parts[1]) ?? 24 : 24) * 3_600)
+            }
+        }
+        stats.air = air(flights, top: nil, delta: nil, confirmed: true)
+        return stats
+    }
+
+    static func layovers() -> YearReviewStats {
+        itinerary([
+            "11 LIS MAD+2 MEX", "24 MEX MAD+3 LIS", "68 LIS IST+3 NRT", "80 HND CTS", "88 CTS HND", "101 HND SIN+9 SYD",
+            "118 SYD AKL", "131 AKL DOH+4 LIS", "188 LIS LHR", "195 LGW LIS", "240 LIS JFK", "251 LGA YUL", "262 YUL LIS",
+            "322 LIS CDG+2 CPT", "341 CPT LIS",
+        ])
+    }
+
+    static func busy() -> YearReviewStats {
+        let away = ["MAD", "BCN", "CDG", "NCE", "LHR", "EDI", "DUB", "AMS", "BRU", "FRA", "MUC", "BER", "ZRH", "GVA", "VIE", "PRG", "BUD",
+                    "WAW", "KRK", "CPH", "OSL", "BGO", "ARN", "HEL", "TLL", "RIX", "VNO", "KEF", "FCO", "MXP", "VCE", "ATH", "SKG", "IST",
+                    "SOF", "OTP", "ZAG", "DBV", "LJU", "BEG", "RAK", "CMN", "TUN", "CAI", "MLA", "LCA"]
+        return itinerary(away.enumerated().flatMap { ["\(5 + $0.offset * 7) LIS \($0.element)", "\(8 + $0.offset * 7) \($0.element) LIS"] })
     }
 
     static func noCities() -> YearReviewStats {

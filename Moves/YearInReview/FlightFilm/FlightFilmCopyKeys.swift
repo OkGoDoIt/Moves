@@ -22,6 +22,7 @@ enum FlightFilmCopyKey: String, CaseIterable, Sendable {
     case layover = "film.video.layover"
     case stopover = "film.video.stopover"
     case placeWithCode = "film.video.placeWithCode"
+    case placeListMore = "film.video.placeList.more"
 
     // On the screens around it.
     case entryTitle = "film.entry.title"
@@ -112,6 +113,14 @@ enum FlightFilmCopyKey: String, CaseIterable, Sendable {
     case groundGaps = "film.groundGaps"
     case titleToggle = "film.title.toggle"
     case titleField = "film.title.field"
+    case placeList = "film.placeList"
+    case placeListNone = "film.placeList.none"
+    case placeListCountries = "film.placeList.countries"
+    case placeListCities = "film.placeList.cities"
+    case placeListBoth = "film.placeList.both"
+    case placeListSpot = "film.placeList.spot"
+    case placeListTopLeft = "film.placeList.topLeft"
+    case placeListBottom = "film.placeList.bottom"
     case showDate = "film.show.date"
     case showDistance = "film.show.distance"
     case showCounts = "film.show.counts"
