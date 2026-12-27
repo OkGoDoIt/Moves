@@ -21,6 +21,8 @@ final class FlightFilmPainter {
     let isSimple: Bool
     /// The headlines' type, by their first leg, once each has been fitted.
     var headlineTypes: [Int: HeadlineType] = [:]
+    /// Which way each airport's tag goes, by headline and end.
+    var tagSides: [Int: CGPoint] = [:]
     private let space = CGColorSpaceCreateDeviceRGB()
     private let dates: DateFormatter
     private let newYear: Date
@@ -67,7 +69,7 @@ final class FlightFilmPainter {
         let block = Block(plan: plan, units: units)
         self.block = block
         isSimple = plan.secondsPerFlight < 1
-        let route = plan.options.layout == .routes ? FlightFilmRouteLayout.make(plan.options.shape) : nil
+        let route = plan.options.layout == .routes ? FlightFilmRouteLayout.make(plan.options) : nil
         self.route = route
         let routeRows = route.map { RouteRows(plan: plan, units: units, route: $0) }
         self.routeRows = routeRows
@@ -91,7 +93,7 @@ final class FlightFilmPainter {
 
     /// Labels stop where the words begin; beside them there is room to the bottom.
     func labelBottom(at time: Double) -> Double {
-        layout.wordsAtSide ? layout.labelBottom : min(wordsTop(at: time) - 38 * layout.wordsScale, layout.height - 160)
+        layout.wordsAtSide ? layout.labelBottom : min(wordsTop(at: time) - (route == nil ? 38 : 8) * layout.wordsScale, layout.height - 160)
     }
 
     private var hasWordsBelow: Bool { hasRows || list?.isAtBottom == true }
@@ -620,8 +622,10 @@ final class FlightFilmPainter {
                                        options: [.drawsAfterEndLocation])
         } else {
             let edge = hasWordsBelow ? wordsTop(at: time) + 54 * layout.wordsScale : layout.wordsTop
-            context.drawLinearGradient(gradient, start: CGPoint(x: 0, y: edge - 300 * layout.wordsScale),
-                                       end: CGPoint(x: 0, y: edge + 110 * layout.wordsScale), options: [.drawsAfterEndLocation])
+            // Route by route, the end of the flight can be just above the numbers.
+            let (above, below) = route == nil ? (300.0, 110.0) : (190.0, 30.0)
+            context.drawLinearGradient(gradient, start: CGPoint(x: 0, y: edge - above * layout.wordsScale),
+                                       end: CGPoint(x: 0, y: edge + below * layout.wordsScale), options: [.drawsAfterEndLocation])
         }
     }
 

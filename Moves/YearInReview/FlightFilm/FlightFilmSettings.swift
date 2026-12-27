@@ -9,6 +9,15 @@ struct FlightFilmSettingsForm: View {
 
     var body: some View {
         Form {
+            Section(FlightFilmCopyKey.layout.text()) {
+                Picker(FlightFilmCopyKey.layout.text(), selection: $model.options.layout) {
+                    ForEach(FlightFilmOptions.Layout.allCases) { Text($0.title).tag($0) }
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .listRowInsets(EdgeInsets())
+                .listRowBackground(Color.clear)
+            }
             if showsLooks {
                 Section(FlightFilmCopyKey.sectionLook.text()) {
                     FlightFilmLookPicker(options: $model.options)
@@ -20,7 +29,7 @@ struct FlightFilmSettingsForm: View {
             Section {
                 picker(.pace, $model.options.pace) { $0.title }
                 picker(.length, $model.options.lengthLimit) { $0.title }
-                picker(.camera, $model.options.camera) { $0.title }
+                picker(.camera, $model.options.camera) { $0.title(in: model.options.layout) }
             } header: {
                 Text(FlightFilmCopyKey.sectionSpeed.text())
             } footer: {
@@ -55,7 +64,8 @@ struct FlightFilmSettingsForm: View {
                         .submitLabel(.done)
                 }
                 picker(.placeList, $model.options.placeList) { $0.title }
-                if model.options.placeList != .none {
+                // Route by route has one good spot for it.
+                if model.options.placeList != .none, model.options.layout == .year {
                     picker(.placeListSpot, $model.options.placeListSpot) { $0.title }
                 }
                 toggle(.showDate, $model.options.showsDate)
@@ -64,7 +74,7 @@ struct FlightFilmSettingsForm: View {
                     picker(.units, $unitsChoice) { $0.title }
                 }
                 toggle(.showCounts, $model.options.showsCounts)
-                toggle(.showYearBar, $model.options.showsYearBar)
+                toggle(model.options.layout == .routes ? .showFlightBar : .showYearBar, $model.options.showsYearBar)
                 toggle(.showMilestones, $model.options.showsMilestones)
                 toggle(.showFinale, $model.options.showsFinale)
                 if model.options.showsFinale { toggle(.showCredit, $model.options.showsCredit) }
@@ -251,10 +261,14 @@ extension FlightFilmOptions.LengthLimit {
     }
 }
 
+extension FlightFilmOptions.Layout {
+    var title: String { (self == .routes ? FlightFilmCopyKey.layoutRoutes : .layoutYear).text() }
+}
+
 extension FlightFilmOptions.Camera {
-    var title: String {
+    func title(in layout: FlightFilmOptions.Layout) -> String {
         switch self {
-        case .follow: return FlightFilmCopyKey.cameraFollow.text()
+        case .follow: return (layout == .routes ? FlightFilmCopyKey.cameraFrame : .cameraFollow).text()
         case .close: return FlightFilmCopyKey.cameraClose.text()
         case .wide: return FlightFilmCopyKey.cameraWide.text()
         }

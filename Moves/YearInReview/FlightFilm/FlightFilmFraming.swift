@@ -27,7 +27,14 @@ struct FlightFilmRouteLayout: Equatable, Sendable {
     static let codeSize = 56.0
     static let kickerSize = 32.0
 
-    static func make(_ shape: FlightFilmOptions.Shape) -> FlightFilmRouteLayout {
+    static func make(_ options: FlightFilmOptions) -> FlightFilmRouteLayout {
+        var route = make(options.shape)
+        // The growing list of places stands on the numbers, and the route above the list.
+        if !route.isLeading { route.clear.size.height -= FlightFilmPlaceList.tallestLines(options) }
+        return route
+    }
+
+    private static func make(_ shape: FlightFilmOptions.Shape) -> FlightFilmRouteLayout {
         switch shape {
         case .story:
             // Instagram covers the first 250 points with its own header.
@@ -103,9 +110,10 @@ extension FlightFilmPlan {
         for index in kept.indices {
             if index == 0 { kept[0].start = max(opening - 0.45 * min(opening / 2.6, 1), 0) }
             kept[index].end = index + 1 < kept.count ? kept[index + 1].start : finaleStart
-            // Gone while the camera goes somewhere no recorded flight went.
-            let next = kept[index].last + 1
-            if next < legs.count, legs[next].kind == .hidden { kept[index].end = min(kept[index].end, legs[next].start + 0.2) }
+            // Gone with its own flight when what follows has none: a way no recorded flight
+            // went, or one that is over too soon to be read.
+            let rest = legs[kept[index].last]
+            kept[index].end = min(kept[index].end, max(rest.end + rest.hold, kept[index].start + shortestHeadline))
         }
         for index in kept.indices { kept[index].fade = min(0.2, (kept[index].end - kept[index].start) * 0.2) }
         return kept
@@ -153,7 +161,7 @@ struct FlightFilmFraming {
         self.places = places
         self.layout = layout
         self.options = options
-        route = .make(options.shape)
+        route = .make(options)
         lift = 1 - Double(route.clear.midY) / (layout.height / 2)
         let reach = FlightFilmLayout.focal * layout.height / 2
         let blur = reach * 2 * .pi / 8_192 / Self.pointsPerPixel

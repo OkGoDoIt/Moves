@@ -18,6 +18,7 @@
   "film.video.flightOf": "Flight {number} of {count}",
   "film.video.flightsOf": "Flights {first}–{last} of {count}",
   "film.video.flightDistance": "+{number} {unit}",
+  "film.video.fromPlace": "From {place}",
   "film.video.placeWithCode": "{name} · {code}",
   "film.video.placeList.more": "+{count}",
   "film.entry.title": "Flight video",

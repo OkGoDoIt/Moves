@@ -56,20 +56,39 @@ struct FlightFilmPlaceList {
     private static let rowRatio = 1.36
     private static let flagRatio = 1.42
 
+    /// How tall the lines above the numbers can get, which "Route by route" keeps clear.
+    static func tallestLines(_ options: FlightFilmOptions) -> Double {
+        guard options.placeList != .none else { return 0 }
+        return Double(mostLines(options)) * base(.make(options.shape)) * rowRatio
+    }
+
+    private static func base(_ layout: FlightFilmLayout) -> Double { 34 * max(layout.wordsScale, 0.8) }
+
+    private static func mostLines(_ options: FlightFilmOptions) -> Int {
+        // A square picture has the least room above the numbers.
+        let most = options.shape == .square ? 3 : 4
+        return options.layout == .routes && options.shape != .story ? most - 1 : most
+    }
+
     /// Nil when there is no list. `floor` is where the numbers begin, `ceiling` where the
     /// words above end, if there are any.
+    ///
+    /// Route by route, the left side of a tall picture belongs to the route: there the names
+    /// are always in lines above the numbers, centered like them. In a wide one they are
+    /// under the headline, beside the globe.
     init?(plan: FlightFilmPlan, floor: Double, ceiling: Double? = nil, moreText: @escaping (Int) -> String, measure: @escaping Measure) {
         let listings = plan.listings
         guard !listings.isEmpty else { return nil }
         let options = plan.options
         let layout = plan.layout
-        let base = 34 * max(layout.wordsScale, 0.8)
+        let base = Self.base(layout)
+        let isCentered = options.layout == .routes && !layout.wordsAtSide
         let maker = Maker(
             listings: listings, isGrouped: options.placeList == .both, hasFlags: options.showsFlags,
             left: FlightFilmLayout.margin, measure: measure, moreText: moreText)
         self.listings = listings
         hasFlags = options.showsFlags
-        isAtBottom = options.placeListSpot == .bottom
+        isAtBottom = options.layout == .routes ? isCentered : options.placeListSpot == .bottom
 
         // One arrangement for each moment something lands.
         var counts: [(time: Double, count: Int)] = []
@@ -80,9 +99,8 @@ struct FlightFilmPlaceList {
 
         if isAtBottom {
             let width = layout.wordsWidth
-            // A square picture has the least room above the numbers.
-            let most = plan.options.shape == .square ? 3 : 4
-            func lines(_ size: Double) -> Maker.Room { Maker.Room(size: base * size, top: floor, extent: width, bands: most) }
+            let most = Self.mostLines(options)
+            func lines(_ size: Double) -> Maker.Room { Maker.Room(size: base * size, top: floor, extent: width, bands: most, isCentered: isCentered) }
             let room = Self.sizes.map(lines).first { maker.flow(all, left: 0, $0) != nil } ?? lines(Self.sizes[Self.sizes.count - 1])
             size = room.size
             arrangements = counts.map { maker.arrange($0.count, at: $0.time) { maker.flow($0, left: $1, room) } }
@@ -173,6 +191,8 @@ struct FlightFilmPlaceList {
             /// The columns' height, or the lines' width.
             var extent: Double
             var bands: Int
+            /// Lines around the middle of `extent` instead of from its left end.
+            var isCentered = false
         }
 
         var listings: [Listing]
@@ -283,11 +303,13 @@ struct FlightFilmPlaceList {
             var line = 0
             var x = 0.0
             var longest = 0.0
+            var ends = [0.0]
             if gone > 0 {
                 let text = moreText(gone)
                 spots.append(Spot(id: more, text: text, x: left, y: 0, band: 0))
                 x = measure(text, false, room.size)
                 longest = x
+                ends[0] = x
             }
             for group in groups(shown) {
                 // "Portugal Lisbon, Porto": the country's name leads its cities.
@@ -304,17 +326,23 @@ struct FlightFilmPlaceList {
                     if x + before + needed > room.extent, x > 0 {
                         line += 1
                         guard line < room.bands else { return nil }
+                        ends.append(0)
                         x = 0
                     }
                     let start = x == 0 ? 0 : x + before
                     spots.append(Spot(id: index, text: text, x: left + start, y: Double(line) * row, band: line, hasDot: x > 0 && place == 0))
                     x = start + wide
                     longest = max(longest, x)
+                    ends[line] = x
                 }
             }
             let height = Double(line + 1) * row
-            for index in spots.indices { spots[index].y += room.top - height }
-            return (spots, CGRect(x: left, y: room.top - height, width: longest, height: height))
+            for index in spots.indices {
+                spots[index].y += room.top - height
+                if room.isCentered { spots[index].x += (room.extent - ends[spots[index].band]) / 2 }
+            }
+            let start = room.isCentered ? left + (room.extent - longest) / 2 : left
+            return (spots, CGRect(x: start, y: room.top - height, width: longest, height: height))
         }
     }
 }

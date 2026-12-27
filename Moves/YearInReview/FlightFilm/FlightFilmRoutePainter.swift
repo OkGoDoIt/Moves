@@ -211,6 +211,14 @@ extension FlightFilmPainter {
             return (name, a, b, small, arrow, gap, width)
         }
         var parts = layout(size)
+        if !hasCodes, parts.width > route.widest * 1.5 {
+            // Two long names would be too small to read, and where it goes is already above.
+            let text = FlightFilmCopyKey.fromPlace.text(["place": from.name]) + (note.map { FlightFilmCopyKey.separator.text() + $0 } ?? "")
+            var words = line(text, style.numberFace, isBold: true, size * 0.8)
+            if words.width > route.widest { words = line(text, style.numberFace, isBold: true, size * 0.8 * route.widest / words.width) }
+            draw(words, x: start(words.width, route), baseline: baseline, style.ink.opacity(0.86), in: context)
+            return
+        }
         if parts.width > route.widest {
             size *= route.widest / parts.width
             parts = layout(size)
@@ -245,8 +253,11 @@ extension FlightFilmPainter {
         // Beside the globe the shade of the numbers covers both.
         guard !layout.wordsAtSide, let first = plan.headlines.first, let last = plan.headlines.last else { return }
         let shown = min(M.step(first.start, first.start + 0.4, time), 1 - M.step(last.end - 0.3, last.end + 0.2, time))
-        guard shown > 0, let gradient = gradient([style.shade.opacity(shown), style.shade.opacity(shown * 0.85), style.shade.opacity(0)], [0, 0.5, 1]) else { return }
-        context.drawLinearGradient(gradient, start: .zero, end: CGPoint(x: 0, y: lowestHeadline(route) + 150 * route.scale), options: [])
+        guard shown > 0, let gradient = gradient([style.shade.opacity(shown), style.shade.opacity(shown), style.shade.opacity(0)], [0, 0.72, 1]) else { return }
+        // Reaches lower for a name on two lines, and only while that is there.
+        var bottom = route.codesLine + 14 * route.scale
+        if let headline = plan.headline(at: time) { bottom += max(headlineBottom(at: time, route) - bottom, 0) * headline.opacity(at: time) }
+        context.drawLinearGradient(gradient, start: .zero, end: CGPoint(x: 0, y: bottom + 80 * route.scale), options: [])
     }
 
     // MARK: On the globe
@@ -271,20 +282,48 @@ extension FlightFilmPainter {
             let note = index == 1 && plan.options.showsArrivalDates && isLater ? date(landing) : nil
             let width = pillWidth(text, note: note, hasFlag: false, size: size)
             let height = 74 * size
-            let away = CGPoint(x: points[index].x - points[1 - index].x, y: points[index].y - points[1 - index].y)
-            let length = max(hypot(away.x, away.y), 1)
-            // Beyond the end of the route, where neither the line nor the plane goes.
-            let x = points[index].x + away.x / length * (width / 2 + 26)
-            let y = points[index].y + away.y / length * (height / 2 + 26)
+            let side = tagSide(headline, end: index, width: width, height: height, route)
+            let x = points[index].x + side.x * (width / 2 + Self.tagGap)
+            let y = points[index].y + side.y * (height / 2 + Self.tagGap)
             let inside = M.step(-20, 30, points[index].x) * (1 - M.step(layout.width - 30, layout.width + 20, points[index].x))
-            let clear = layout.wordsAtSide ? M.step(route.axis + route.widest + 10, route.axis + route.widest + 60, x - width / 2)
-                : M.step(headlineBottom(at: time, route) + 4, headlineBottom(at: time, route) + 40, y - height / 2)
-            paintPill(text, note: note, flag: nil, alpha: shown * inside * clear * (1 - M.step(bottom - 20, bottom + 30, y + height / 2)),
+            let clear = layout.wordsAtSide ? M.step(route.axis + route.widest - 20, route.axis + route.widest + 30, x - width / 2)
+                : M.step(headlineBottom(at: time, route) - 6, headlineBottom(at: time, route) + 14, y - height / 2)
+            paintPill(text, note: note, flag: nil, alpha: shown * inside * clear * (1 - M.step(bottom - 6, bottom + 20, y + height / 2)),
                       center: x, top: y - height / 2, anchor: nil, size: size, in: context)
         }
     }
 
     static let tagSize = 0.68
+    private static let tagGap = 24.0
+
+    /// Which way from its airport a tag goes, chosen once for a flight so it never jumps:
+    /// beyond the end of the route, where neither the line nor the plane goes, or beside the
+    /// airport when there are words or the edge of the picture beyond it.
+    private func tagSide(_ headline: Headline, end index: Int, width: Double, height: Double, _ route: FlightFilmRouteLayout) -> CGPoint {
+        let key = headline.first * 2 + index
+        if let known = tagSides[key] { return known }
+        let first = plan.legs[headline.first]
+        let last = plan.legs[headline.last]
+        // The origin as the flight gets going, the destination as it lands.
+        let time = index == 0 ? M.mix(first.start, first.end, 0.6) : last.end
+        let camera = plan.camera(at: time)
+        let here = camera.project(plan.places[index == 0 ? headline.from : headline.to].point * 1.001)
+        let there = camera.project(plan.places[index == 0 ? headline.to : headline.from].point * 1.001)
+        let length = max(hypot(here.x - there.x, here.y - there.y), 1)
+        let away = CGPoint(x: (here.x - there.x) / length, y: (here.y - there.y) / length)
+        let outward: Double = away.x < 0 ? -1 : 1
+        let vertical: Double = away.y < 0 ? -1 : 1
+        let room = layout.wordsAtSide
+            ? CGRect(x: route.axis + route.widest + 30, y: 20, width: layout.width - route.axis - route.widest - 50, height: layout.height - 40)
+            : CGRect(x: 20, y: headlineBottom(at: time, route) + 14, width: layout.width - 40, height: labelBottom(at: time) - 6 - headlineBottom(at: time, route) - 14)
+        let sides = [away, CGPoint(x: outward, y: 0), CGPoint(x: -outward, y: 0), CGPoint(x: 0, y: vertical), CGPoint(x: 0, y: -vertical)]
+        let side = sides.first { side in
+            room.contains(CGRect(x: here.x + side.x * (width / 2 + Self.tagGap) - width / 2, y: here.y + side.y * (height / 2 + Self.tagGap) - height / 2,
+                                 width: width, height: height))
+        } ?? away
+        tagSides[key] = side
+        return side
+    }
 
     // MARK: The numbers
 

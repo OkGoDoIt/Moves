@@ -193,17 +193,19 @@ final class FlightFilmTests: XCTestCase {
         for stats in [YearReviewStats.sampleLayovers, .sampleBusy] {
             for shape in FlightFilmOptions.Shape.allCases {
                 for list in FlightFilmOptions.PlaceList.allCases where list != .none {
-                    for spot in FlightFilmOptions.PlaceListSpot.allCases {
+                    // Route by route has one spot for it.
+                    for spot in FlightFilmOptions.PlaceListSpot.allCases + [nil] {
                         let plan = try film(stats) {
+                            $0.layout = spot == nil ? .routes : .year
                             $0.shape = shape
                             $0.placeList = list
-                            $0.placeListSpot = spot
+                            $0.placeListSpot = spot ?? .topLeft
                         }
                         let floor = plan.layout.wordsTop - 60
                         let names = try XCTUnwrap(FlightFilmPlaceList(plan: plan, floor: floor, moreText: { "+\($0)" }) { text, _, size in
                             Double(text.count) * size * 0.55
                         })
-                        let what = "\(shape) \(list) \(spot)"
+                        let what = "\(shape) \(list) \(spot.map { "\($0)" } ?? "routes")"
                         for arrangement in names.arrangements {
                             let joined = plan.listings.indices.filter { plan.listings[$0].time <= arrangement.time }
                             let shown = arrangement.spots.map(\.id).filter { $0 != FlightFilmPlaceList.more }
@@ -274,14 +276,18 @@ final class FlightFilmTests: XCTestCase {
     func testTheLongestLengthIsKept() throws {
         for limit in FlightFilmOptions.LengthLimit.allCases {
             for pace in FlightFilmOptions.Pace.allCases {
-                let plan = try XCTUnwrap(FlightFilmPlan(
-                    flights: YearReviewStats.sample.air.flights, year: YearReviewStats.sample.year,
-                    options: { var options = FlightFilmOptions(); options.lengthLimit = limit; options.pace = pace; return options }()))
-                if let seconds = limit.seconds { XCTAssertLessThanOrEqual(plan.duration, seconds + 0.001) }
-                XCTAssertGreaterThan(plan.finaleStart, plan.opening)
-                for (leg, next) in zip(plan.legs, plan.legs.dropFirst()) {
-                    XCTAssertGreaterThan(leg.end, leg.start)
-                    XCTAssertGreaterThanOrEqual(next.start, leg.end)
+                for layout in FlightFilmOptions.Layout.allCases {
+                    let plan = try film(.sample) {
+                        $0.layout = layout
+                        $0.lengthLimit = limit
+                        $0.pace = pace
+                    }
+                    if let seconds = limit.seconds { XCTAssertLessThanOrEqual(plan.duration, seconds + 0.001) }
+                    XCTAssertGreaterThan(plan.finaleStart, plan.opening)
+                    for (leg, next) in zip(plan.legs, plan.legs.dropFirst()) {
+                        XCTAssertGreaterThan(leg.end, leg.start)
+                        XCTAssertGreaterThanOrEqual(next.start, leg.end)
+                    }
                 }
             }
         }
@@ -317,6 +323,7 @@ final class FlightFilmTests: XCTestCase {
         for shape in FlightFilmOptions.Shape.allCases {
             for camera in FlightFilmOptions.Camera.allCases {
                 let plan = try plan {
+                    $0.layout = .year
                     $0.shape = shape
                     $0.camera = camera
                 }
@@ -332,6 +339,169 @@ final class FlightFilmTests: XCTestCase {
                         XCTAssertTrue((0...bottom).contains(place.y), "\(shape) \(camera) y \(place.y)")
                     }
                 }
+            }
+        }
+    }
+
+    // MARK: The two layouts
+
+    /// Short hops, an ocean, the date line, a pole, layovers, and there-and-backs.
+    private static let mixed = YearReviewSampleBuilder.itinerary([
+        "9 OSL BGO", "13 BGO OSL", "27 OSL CDG+3 GRU", "41 GRU EZE", "48 EZE GIG", "55 GIG LIS+2 OSL", "83 OSL ARN", "86 ARN OSL",
+        "104 OSL KEF", "109 KEF OSL", "128 OSL FRA+2 NRT", "139 HND SYD", "150 SYD AKL", "161 AKL SFO", "170 SFO YVR", "176 YVR FRA+2 OSL",
+        "205 OSL TRD", "207 TRD OSL", "223 OSL ATH", "232 ATH OSL", "262 OSL DOH+3 CPT", "275 CPT DOH+4 OSL", "318 OSL BGO", "320 BGO OSL",
+    ])
+
+    func testSettingsFromBeforeTheLayoutsOpenRouteByRoute() throws {
+        let older = try JSONDecoder().decode(FlightFilmOptions.self, from: Data(#"{"look":"gold","camera":"close","placeListSpot":"bottom"}"#.utf8))
+        XCTAssertEqual(older.layout, .routes)
+        XCTAssertEqual(older.look, .gold)
+        XCTAssertEqual(older.camera, .close)
+        var chosen = FlightFilmOptions()
+        chosen.layout = .year
+        XCTAssertEqual(try JSONDecoder().decode(FlightFilmOptions.self, from: JSONEncoder().encode(chosen)), chosen)
+    }
+
+    /// "Whole year" is the video of build 122 to the frame: these numbers are from its code.
+    func testTheWholeYearIsTheVideoItWas() throws {
+        struct Was {
+            var stats: YearReviewStats
+            var shape = FlightFilmOptions.Shape.story
+            var pace = FlightFilmOptions.Pace.standard
+            var limit = FlightFilmOptions.LengthLimit.none
+            var finaleStart: Double
+            var duration: Double
+            /// The camera's place and distance at six moments.
+            var cameras: [[Double]]
+        }
+        let films = [
+            Was(stats: .sample, finaleStart: 30.81366, duration: 36.41366, cameras: [
+                [3.74353, 2.91571, 1.61634, 4.01557], [1.27549, 0.14471, 1.05224, 0.69587], [1.27024, -0.19755, 0.71453, 0.50000],
+                [1.33544, -0.32846, 1.16412, 0.84196], [4.44304, -0.33514, 3.55933, 4.70280], [4.46095, 0.78224, 3.55838, 4.75969]]),
+            Was(stats: .sampleLayovers, finaleStart: 31.56203, duration: 37.16203, cameras: [
+                [3.72266, 2.82959, 1.61466, 3.94996], [1.52983, -0.00866, 0.87715, 0.80260], [-1.10653, 0.10740, -1.16820, 0.64716],
+                [1.10789, -1.37497, 1.21348, 1.19029], [4.40950, -0.28426, 3.51031, 4.64336], [4.39716, 1.07082, 3.56262, 4.75969]]),
+            Was(stats: .sample, shape: .wide, pace: .quick, limit: .seconds30, finaleStart: 22.34956, duration: 27.94956, cameras: [
+                [2.79290, 2.65821, 1.16413, 3.02861], [1.28371, -0.07831, 0.87676, 0.58907], [1.26517, -0.18139, 0.60071, 0.43900],
+                [1.24182, 0.23472, 0.83018, 0.54298], [2.73734, -0.04035, 2.20796, 2.51706], [2.72267, 0.49334, 2.17105, 2.51706]]),
+        ]
+        for was in films {
+            let plan = try film(was.stats) {
+                $0.layout = .year
+                $0.shape = was.shape
+                $0.pace = was.pace
+                $0.lengthLimit = was.limit
+            }
+            XCTAssertEqual(plan.headlines, [])
+            XCTAssertEqual(plan.opening, 2.6, accuracy: 0.00001)
+            XCTAssertEqual(plan.finaleStart, was.finaleStart, accuracy: 0.00002)
+            XCTAssertEqual(plan.duration, was.duration, accuracy: 0.00002)
+            for (part, camera) in zip([0.02, 0.2, 0.45, 0.7, 0.9, 0.99], was.cameras) {
+                let view = plan.camera(at: plan.duration * part)
+                for (now, before) in zip([view.position.x, view.position.y, view.position.z, view.distance], camera) {
+                    XCTAssertEqual(now, before, accuracy: 0.00005, "\(was.shape) at \(part)")
+                }
+            }
+        }
+    }
+
+    func testEachFlightHasTimeToBeRead() throws {
+        let plan = try film(Self.mixed) { _ in }
+        XCTAssertEqual(plan.headlines.count, 30)
+        XCTAssertTrue((2.2...3.2).contains(plan.secondsPerFlight), "\(plan.secondsPerFlight)")
+        XCTAssertTrue((75...95).contains(plan.duration), "\(plan.duration)")
+        for headline in plan.headlines { XCTAssertGreaterThan(headline.end - headline.start, 1.8) }
+        let quick = try film(Self.mixed) { $0.pace = .quick }
+        let relaxed = try film(Self.mixed) { $0.pace = .relaxed }
+        XCTAssertLessThan(quick.duration, plan.duration - 10)
+        XCTAssertGreaterThan(relaxed.duration, plan.duration + 10)
+    }
+
+    /// The name of where a flight goes is there from take-off to landing, and never with another.
+    func testHeadlinesNeverOverlap() throws {
+        for stats in [Self.mixed, .sample, .sampleLayovers, .sampleBusy] {
+            for limit in FlightFilmOptions.LengthLimit.allCases {
+                for stops in FlightFilmOptions.ShortStops.allCases {
+                    let plan = try film(stats) {
+                        $0.lengthLimit = limit
+                        $0.shortStops = stops
+                    }
+                    let what = "\(limit) \(stops)"
+                    XCTAssertFalse(plan.headlines.isEmpty, what)
+                    for (one, next) in zip(plan.headlines, plan.headlines.dropFirst()) {
+                        XCTAssertLessThanOrEqual(one.end, next.start + 0.0001, what)
+                        XCTAssertEqual(one.opacity(at: one.end), 0, accuracy: 0.0001, what)
+                        XCTAssertEqual(next.opacity(at: next.start), 0, accuracy: 0.0001, what)
+                    }
+                    for headline in plan.headlines {
+                        XCTAssertLessThanOrEqual(headline.end, plan.finaleStart + 0.0001, what)
+                        XCTAssertGreaterThanOrEqual(headline.end - headline.start, min(FlightFilmPlan.shortestHeadline, plan.finaleStart - headline.start) - 0.001, what)
+                        let first = plan.legs[headline.first]
+                        let last = plan.legs[headline.last]
+                        XCTAssertEqual(headline.to, last.to, what)
+                        XCTAssertEqual(headline.opacity(at: (headline.start + headline.end) / 2), 1, accuracy: 0.0001, what)
+                        // In a faster video a flight can be over before its name is all there.
+                        if plan.secondsPerFlight >= 1 {
+                            XCTAssertEqual(headline.opacity(at: (first.start + last.end) / 2), 1, accuracy: 0.0001, what)
+                        }
+                        XCTAssertGreaterThanOrEqual(headline.end, min(last.end, plan.finaleStart) - 0.0001, what)
+                    }
+                    // Every flight has one when there is time, but a hidden layover shares its trip's.
+                    if limit == .none {
+                        let hidden = stops == .hide ? plan.legs.filter { $0.kind == .flight && $0.stop.isShort }.count : 0
+                        XCTAssertEqual(plan.headlines.count, stats.air.flights.count - hidden, what)
+                    }
+                }
+            }
+        }
+    }
+
+    /// Both ends of a flight that fits are in the part of the picture the words leave free.
+    func testBothAirportsAreInTheClearPart() throws {
+        for shape in FlightFilmOptions.Shape.allCases {
+            for list in [FlightFilmOptions.PlaceList.none, .both] {
+                let plan = try film(Self.mixed) {
+                    $0.shape = shape
+                    $0.placeList = list
+                }
+                // The camera moves in a little during a flight, and has begun to leave at its end.
+                let clear = FlightFilmRouteLayout.make(plan.options).clear.insetBy(dx: -46, dy: -46)
+                for (index, leg) in plan.legs.enumerated() where leg.kind == .flight && leg.angle < 1 {
+                    for part in [0.75, 1] {
+                        let view = plan.camera(at: leg.start + (leg.end - leg.start) * part)
+                        for end in [leg.from, leg.to] {
+                            XCTAssertTrue(view.sees(plan.places[end].point * 1.001))
+                            let place = view.project(plan.places[end].point)
+                            XCTAssertTrue(clear.contains(CGPoint(x: place.x, y: place.y)), "\(shape) \(list) leg \(index) \(plan.places[end].name) \(place)")
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /// No camera move is too fast to follow.
+    func testTheCameraIsCalm() throws {
+        for camera in FlightFilmOptions.Camera.allCases {
+            for shape in FlightFilmOptions.Shape.allCases {
+                let plan = try film(Self.mixed) {
+                    $0.camera = camera
+                    $0.shape = shape
+                }
+                let step = 1.0 / 30
+                var zoom = 0.0
+                var ground = 0.0
+                for time in stride(from: plan.opening, to: plan.finaleStart - 0.3, by: step) {
+                    let view = plan.camera(at: time)
+                    let next = plan.camera(at: time + step)
+                    zoom = max(zoom, abs(log2(next.distance / view.distance)) / step)
+                    let below = FlightFilmMath.normalized(view.position)
+                    let was = view.project(below)
+                    let now = next.project(below)
+                    ground = max(ground, hypot(now.x - was.x, now.y - was.y) / step)
+                }
+                XCTAssertLessThan(zoom, FlightFilmFraming.fastestZoom * 1.3, "\(camera) \(shape)")
+                XCTAssertLessThan(ground, plan.layout.width * 1.75, "\(camera) \(shape)")
             }
         }
     }

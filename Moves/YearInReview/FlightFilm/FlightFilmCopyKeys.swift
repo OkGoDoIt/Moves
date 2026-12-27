@@ -24,6 +24,7 @@ enum FlightFilmCopyKey: String, CaseIterable, Sendable {
     case flightOf = "film.video.flightOf"
     case flightsOf = "film.video.flightsOf"
     case flightDistance = "film.video.flightDistance"
+    case fromPlace = "film.video.fromPlace"
     case placeWithCode = "film.video.placeWithCode"
     case placeListMore = "film.video.placeList.more"
 
