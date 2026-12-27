@@ -387,4 +387,59 @@ final class YearReviewFlightsTests: XCTestCase {
             XCTAssertNotNil(bundled.airport(code: code), code)
         }
     }
+
+    // MARK: The city an airport serves
+
+    func testAnAirportIsNamedAfterTheCityItServes() throws {
+        let index = try XCTUnwrap(AirportIndex.bundled)
+        let served = [
+            "NRT": "Tokyo", "HND": "Tokyo", "ATH": "Athens", "ZAG": "Zagreb", "MXP": "Milan", "LIN": "Milan", "OTP": "Bucharest",
+            "LJU": "Ljubljana", "TPE": "Taipei", "UIH": "Quy Nhon", "BRU": "Brussels", "IAD": "Washington", "KUL": "Kuala Lumpur",
+            "NCE": "Nice", "RDU": "Raleigh", "STN": "London", "KUO": "Kuopio", "HNL": "Honolulu",
+            // Cities of their own, however near a bigger one.
+            "OAK": "Oakland", "SJC": "San Jose", "EWR": "Newark", "BUR": "Burbank", "LGB": "Long Beach", "ONT": "Ontario",
+            "SNA": "Santa Ana", "BGY": "Bergamo", "CRL": "Charleroi", "UKB": "Kobe", "PVD": "Providence",
+        ]
+        for (code, city) in served {
+            XCTAssertEqual(index.airport(code: code)?.displayName, city, code)
+        }
+    }
+
+    /// Every row of the hand-kept table names a real airport, once, and is used.
+    func testTheTableOfCitiesServedMatchesTheAirports() throws {
+        let url = try XCTUnwrap(Bundle.main.url(forResource: "AirportCities", withExtension: "tsv"))
+        let index = try XCTUnwrap(AirportIndex.bundled)
+        let rows = try String(contentsOf: url, encoding: .utf8).split(whereSeparator: \.isNewline).filter { !$0.hasPrefix("#") }
+        XCTAssertGreaterThan(rows.count, 200)
+        var seen: Set<String> = []
+        for row in rows {
+            let fields = row.split(separator: "\t").map(String.init)
+            XCTAssertEqual(fields.count, 2, "\(row)")
+            guard fields.count == 2 else { continue }
+            XCTAssertTrue(seen.insert(fields[0]).inserted, "\(fields[0]) is listed twice")
+            XCTAssertEqual(index.airport(code: fields[0])?.displayName, fields[1])
+        }
+    }
+
+    /// A better name for a city must not lose what the person already answered about a flight.
+    func testAFlightKeepsItsIdentityWhenItsCityIsRenamed() throws {
+        let table = """
+        SGN\tTan Son Nhat International Airport\tHo Chi Minh City\tVN\t10.8188\t106.6520\t1
+        TPE\tTaiwan Taoyuan International Airport\tTaoyuan\tTW\t25.0777\t121.2330\t1
+        """
+        let recorded = flight(start: Fixture.date(2026, 3, 14, 4, 10), hours: 3.25, meters: 2_300_000, from: saigon, to: taoyuan)
+        let entries = [confirmed("2026-03-14", "SGN", "TPE"), confirmed("2026-05-02", "TPE", "SGN")]
+        func built(_ index: AirportIndex) -> [YearReviewStats.Flight] {
+            YearReviewStatsBuilder.build(
+                source: Fixture.source(parts: [recorded]), flights: entries, answers: YearReviewAnswers(year: 2026),
+                now: Fixture.afterTheYear, airports: index).air.flights
+        }
+        let before = built(AirportIndex(tsv: table))
+        let after = built(AirportIndex(tsv: table, cities: "# code, city\nTPE\tTaipei\n"))
+        XCTAssertEqual(before.map(\.to.name), ["Taoyuan", "Ho Chi Minh City"])
+        XCTAssertEqual(after.map(\.to.name), ["Taipei", "Ho Chi Minh City"])
+        XCTAssertEqual(before.map(\.id), after.map(\.id))
+        XCTAssertEqual(before.map(\.to.code), after.map(\.to.code))
+        XCTAssertEqual(before.map(\.meters), after.map(\.meters))
+    }
 }

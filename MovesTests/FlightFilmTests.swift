@@ -151,7 +151,8 @@ final class FlightFilmTests: XCTestCase {
         XCTAssertEqual(try film(.sampleLayovers) { _ in }.listings, [], "Off until it is asked for")
         let cities = try film(.sampleLayovers) { $0.placeList = .cities }
         XCTAssertEqual(cities.listings.map(\.name), [
-            "Lisbon", "Mexico City", "Narita", "Sapporo", "Tokyo", "Sydney", "Auckland", "London", "New York", "Montréal", "Cape Town",
+            // Tokyo by way of both its airports, Narita and Haneda, is one Tokyo.
+            "Lisbon", "Mexico City", "Tokyo", "Sapporo", "Sydney", "Auckland", "London", "New York", "Montréal", "Cape Town",
         ])
         XCTAssertEqual(cities.listings.map(\.time), cities.listings.map(\.time).sorted())
         XCTAssertEqual(cities.listings[1].time, cities.legs[1].end)

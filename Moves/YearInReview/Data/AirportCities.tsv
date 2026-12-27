@@ -1,0 +1,280 @@
+# The city or island an airport serves, where Airports.tsv names the suburb it stands in, a region, or a misspelling.
+# Reviewed by hand in December 2026 against GeoNames (WorldCities.tsv) and the airports' own names: every large
+# airport whose city was not the biggest one nearby, and every medium one named after another city.
+# An airport of a city in its own right (Oakland, Newark, Burbank, San Jose, Bergamo, Charleroi) is not listed.
+# Columns, tab separated: code, city.
+AAQ	Anapa
+ABX	Albury
+ACE	Lanzarote
+ADB	Izmir
+AKJ	Asahikawa
+AOK	Karpathos
+ARH	Arkhangelsk
+ATH	Athens
+AUQ	Hiva Oa
+AXD	Alexandroupoli
+BEB	Benbecula
+BEJ	Tanjung Redeb
+BEM	Beni Mellal
+BEN	Benghazi
+BGY	Bergamo
+BJX	León
+BKY	Bukavu
+BNI	Benin City
+BNN	Brønnøysund
+BNX	Banja Luka
+BOC	Bocas del Toro
+BPX	Qamdo
+BQS	Blagoveshchensk
+BRR	Barra
+BRU	Brussels
+BSL	Basel
+BVC	Boa Vista
+CAY	Cayenne
+CBO	Cotabato
+CCS	Caracas
+CFU	Corfu
+CGY	Cagayan de Oro
+CHG	Chaoyang
+CHQ	Chania
+CMX	Houghton
+COV	Adana
+CPC	San Martín de los Andes
+CRK	Angeles City
+CRV	Crotone
+CUF	Cuneo
+CXR	Nha Trang
+DCY	Daocheng
+DFW	Dallas
+DIG	Shangri-La
+DJE	Djerba
+DJJ	Jayapura
+DMM	Dammam
+DPS	Denpasar
+DSO	Hamhung
+DXN	Noida
+EAX	Paramaribo
+EBB	Kampala
+ECN	Nicosia
+EDI	Edinburgh
+EFL	Kefalonia
+EIS	Road Town
+ELQ	Buraydah
+ENU	Enugu
+ESM	Esmeraldas
+ETZ	Metz
+EVE	Harstad
+FEZ	Fes
+FKB	Karlsruhe
+FKS	Fukushima
+FLR	Florence
+FMO	Münster
+FRA	Frankfurt
+FSZ	Shizuoka
+FUE	Fuerteventura
+FUG	Fuyang
+GAJ	Yamagata
+GCN	Grand Canyon
+GET	Geraldton
+GIG	Rio de Janeiro
+GJL	Jijel
+GKA	Goroka
+GOA	Genoa
+GOI	Goa
+GOT	Gothenburg
+GOX	Goa
+GRK	Killeen
+GRZ	Graz
+GWD	Gwadar
+GZP	Alanya
+HAQ	Hanimaadhoo
+HAU	Haugesund
+HEA	Herat
+HGI	Itanagar
+HHN	Frankfurt
+HMB	Sohag
+HTT	Huatugou
+HWN	Hwange
+HWR	Ludhiana
+IAD	Washington
+IAR	Yaroslavl
+IBR	Ibaraki
+IEG	Zielona Góra
+ILO	Iloilo
+ILY	Islay
+IOM	Isle of Man
+IPC	Easter Island
+IRI	Iringa
+ISB	Islamabad
+IXD	Prayagraj
+IXI	North Lakhimpur
+JBQ	Santo Domingo
+JEE	Jérémie
+JKH	Chios
+JNH	Jiaxing
+JSH	Sitia
+JTR	Santorini
+JYV	Jyväskylä
+KBP	Kyiv
+KBR	Kota Bharu
+KCZ	Kochi
+KDM	Kaadedhdhoo
+KGI	Kalgoorlie
+KGS	Kos
+KGT	Kangding
+KIH	Kish
+KJB	Kurnool
+KLU	Klagenfurt
+KNO	Medan
+KOS	Sihanoukville
+KRF	Kramfors
+KRK	Kraków
+KSA	Kosrae
+KSF	Kassel
+KSU	Kristiansund
+KTP	Kingston
+KUL	Kuala Lumpur
+KUT	Kutaisi
+KUU	Kullu
+KYD	Lanyu
+LAQ	Al Bayda
+LCG	A Coruña
+LEJ	Leipzig
+LEN	León
+LGG	Liège
+LIL	Lille
+LIN	Milan
+LJU	Ljubljana
+LLW	Lilongwe
+LPA	Gran Canaria
+LTN	London
+LUG	Lugano
+LUM	Mangshi
+LXA	Lhasa
+LYN	Lyon
+LYS	Lyon
+LZG	Langzhong
+MAJ	Majuro
+MCY	Sunshine Coast
+MEB	Melbourne
+MFM	Macau
+MGZ	Myeik
+MOL	Molde
+MPA	Katima Mulilo
+MQT	Marquette
+MRS	Marseille
+MRU	Port Louis
+MVD	Montevideo
+MXP	Milan
+MZG	Magong
+MZI	Mopti
+NAH	Sangihe
+NAP	Naples
+NDR	Nador
+NGO	Nagoya
+NMF	Maafaru
+NOC	Knock
+NRT	Tokyo
+NTL	Newcastle
+NTX	Ranai
+NUM	Neom
+NYK	Nanyuki
+OCS	Corisco
+OGL	Georgetown
+OGZ	Vladikavkaz
+OIR	Okushiri
+ONJ	Odate
+ORN	Oran
+OSR	Ostrava
+OST	Ostend
+OTP	Bucharest
+OUD	Oujda
+OVD	Oviedo
+PAC	Panama City
+PAD	Paderborn
+PIB	Hattiesburg
+PIE	St. Petersburg
+PIX	Pico
+PNI	Pohnpei
+PQC	Phu Quoc
+PRI	Praslin
+PSO	Pasto
+PSU	Putussibau
+PTY	Panama City
+PZH	Zhob
+QRW	Warri
+RFD	Rockford
+RLG	Rostock
+RMU	Murcia
+RNS	Rennes
+ROP	Rota
+ROR	Koror
+RTB	Roatán
+RUN	Saint-Denis
+RZE	Rzeszów
+SAG	Shirdi
+SAW	Istanbul
+SCR	Sälen
+SCU	Santiago de Cuba
+SDJ	Sendai
+SHO	Manzini
+SKP	Skopje
+SMI	Samos
+SPC	La Palma
+SPN	Saipan
+SPX	Cairo
+SSJ	Sandnessjøen
+STI	Santiago de los Caballeros
+SUV	Suva
+SZB	Kuala Lumpur
+SZY	Olsztyn
+TAH	Tanna
+TBH	Tablas
+TCE	Tulcea
+TDX	Trat
+TGM	Târgu Mureș
+TIA	Tirana
+TIQ	Tinian
+TKK	Chuuk
+TLM	Tlemcen
+TLN	Toulon
+TNJ	Tanjung Pinang
+TOD	Tioman
+TPE	Taipei
+TRE	Tiree
+TRN	Turin
+TRS	Trieste
+TRW	Tarawa
+TTN	Trenton
+TZL	Tuzla
+UIH	Quy Nhon
+ULY	Ulyanovsk
+USM	Ko Samui
+UTP	Pattaya
+UYU	Uyuni
+VAV	Vava'u
+VBS	Brescia
+VCE	Venice
+VDE	El Hierro
+VPS	Fort Walton Beach
+VRN	Verona
+VST	Västerås
+VVO	Vladivostok
+VXE	Mindelo
+WLS	Wallis
+WMI	Warsaw
+WNI	Wangi-Wangi
+WNS	Nawabshah
+WUZ	Wuzhou
+XIC	Xichang
+XNN	Xining
+XPL	Comayagua
+XSP	Singapore
+YAP	Yap
+YEI	Bursa
+YKF	Waterloo
+YNY	Yangyang
+YSQ	Songyuan
+ZAG	Zagreb
+ZBF	Bathurst
+ZBR	Chabahar

@@ -9,6 +9,9 @@ import Foundation
 /// whose type is `large_airport` or `medium_airport`. Columns, tab separated:
 /// code, name, city, country code, latitude, longitude, and a size class (1 a large airport,
 /// 2 a medium one with scheduled flights, 3 a medium one without).
+///
+/// Its city is often the suburb the airport stands in, so `AirportCities.tsv`, kept by hand,
+/// names the city served instead.
 struct AirportIndex: Sendable {
     struct Airport: Equatable, Sendable {
         var code: String
@@ -43,8 +46,16 @@ struct AirportIndex: Sendable {
         }
 
         /// What to call this end of a flight: the city it serves, else the airport itself.
+        /// For showing only: a flight's identity is its codes, never this.
         var displayName: String {
-            city.isEmpty ? name : city
+            // "Nice, Alpes-Maritimes" and "Raleigh/Durham" are Nice and Raleigh.
+            let first = city.split(separator: ",").first?.split(separator: "/").first ?? ""
+            let trimmed = first.trimmingCharacters(in: .whitespaces)
+            guard trimmed.isEmpty else { return trimmed }
+            for ending in [" International Airport", " Airport"] where name.hasSuffix(ending) {
+                return String(name.dropLast(ending.count))
+            }
+            return name
         }
     }
 
@@ -52,7 +63,9 @@ struct AirportIndex: Sendable {
     static let bundled: AirportIndex? = {
         guard let url = Bundle.main.url(forResource: "Airports", withExtension: "tsv"),
               let data = try? Data(contentsOf: url) else { return nil }
-        return AirportIndex(tsv: String(decoding: data, as: UTF8.self))
+        let cities = Bundle.main.url(forResource: "AirportCities", withExtension: "tsv")
+            .flatMap { try? Data(contentsOf: $0) } ?? Data()
+        return AirportIndex(tsv: String(decoding: data, as: UTF8.self), cities: String(decoding: cities, as: UTF8.self))
     }()
 
     let airports: [Airport]
@@ -67,7 +80,14 @@ struct AirportIndex: Sendable {
         self.byCode = byCode
     }
 
-    init(tsv: String) {
+    /// - Parameter cities: `AirportCities.tsv`: the city an airport serves, by code, where
+    ///   the first table names the suburb it stands in (Zaventem for Brussels).
+    init(tsv: String, cities: String = "") {
+        var served: [String: String] = [:]
+        for line in cities.split(whereSeparator: \.isNewline) where !line.hasPrefix("#") {
+            let fields = line.split(separator: "\t")
+            if fields.count == 2 { served[String(fields[0])] = String(fields[1]) }
+        }
         var airports: [Airport] = []
         for line in tsv.split(whereSeparator: { $0 == "\n" || $0 == "\r" }) {
             let fields = line.split(separator: "\t", omittingEmptySubsequences: false)
@@ -81,7 +101,7 @@ struct AirportIndex: Sendable {
             airports.append(Airport(
                 code: code,
                 name: String(fields[1]),
-                city: String(fields[2]),
+                city: served[code] ?? String(fields[2]),
                 countryCode: fields[3].uppercased(),
                 latitude: latitude,
                 longitude: longitude,

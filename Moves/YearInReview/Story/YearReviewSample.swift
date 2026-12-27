@@ -309,7 +309,7 @@ enum YearReviewSampleBuilder {
             for (from, to) in zip(words, words.dropFirst()) {
                 let parts = to.split(separator: "+")
                 guard let a = index.airport(code: String(from.prefix(3))), let b = index.airport(code: String(to.prefix(3))) else { continue }
-                let ends = [a, b].map { airport($0.code, $0.city, $0.latitude, $0.longitude, $0.countryCode) }
+                let ends = [a, b].map { airport($0.code, $0.displayName, $0.latitude, $0.longitude, $0.countryCode) }
                 let meters = YearReviewFormat.meters(from: ends[0], to: ends[1])
                 let arrival = clock.addingTimeInterval(meters / 230 + 2_400)
                 flights.append(YearReviewStats.Flight(

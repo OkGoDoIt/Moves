@@ -235,6 +235,7 @@ then used on iPhone 17 (iOS 27.0).
 | List at the bottom | Names flow in lines above the numbers; a country stays on the line of its first city. |
 | Busy year | Two columns, then "+N" for the names that left. Names overlapped for a moment when the oldest left; they now leave, close up, and come in one after another. |
 | Place names off, flags off, long names | The list stands alone, without gaps for flags; a long name ends in "…". |
+| City names | An airport carries the city it serves: Milan, Athens, Zagreb, Bucharest, and Ljubljana, not the suburb it stands in. Tokyo, reached by Narita and by Haneda, is listed once. |
 | Save | HD, 40 seconds, 68 MB; the list in the file matches the preview. |
 
 At the ending in story shape, the top-left list stands over the left of the globe and city

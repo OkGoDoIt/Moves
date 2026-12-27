@@ -10,7 +10,7 @@ December 2026 against the scrapbook mockups and a copy of Roger's own history.
 |---|---|---|
 | Contract | `YearReviewContract.swift` | Every value type the parts exchange: `YearReviewStats`, `YearReviewQuestion`, `YearReviewAnswers`, `ConfirmedFlight`, `YearReviewRules` |
 | Copy | `YearReviewCopy.swift`, `YearReviewCopy.json`, `YearReviewFlowCopy.json` | Every word on screen, as key → text with `{placeholders}`. Edit the JSON, not the views |
-| Data | `Data/` | Reads the store on its own context, applies answers and confirmed flights, builds stats and questions. `Airports.tsv` is OurAirports (public domain) |
+| Data | `Data/` | Reads the store on its own context, applies answers and confirmed flights, builds stats and questions. `Airports.tsv` is OurAirports (public domain); it often names the suburb an airport stands in, so `AirportCities.tsv`, kept by hand, names the city it serves (Athens, not Spata-Artemida). Names are only shown: flights are told apart by airport code |
 | Flow | `Flow/` | Entry from Insights → intro → questions → "Check the facts" → story. Flight confirmations file import |
 | Story | `Story/` | Two looks of the same six chapters at 1080×1920 (cover, countries, cities, getting around, on foot, rhythm): `Scrapbook/` and `Neon/`, both built from the models in `YearReviewStoryModels.swift`, so a chapter added to one look belongs in the other too. Style kit, renderer, share |
 | Flight video | `FlightFilm/`, `FlightFilmCopy.json` | The year's flights over a 3D globe. See below |

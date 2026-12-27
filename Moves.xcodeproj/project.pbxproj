@@ -276,6 +276,7 @@
 		FC00000130C000010000000D /* YearReviewFlowCopy.json in Resources */ = {isa = PBXBuildFile; fileRef = FC00000130C000010000000C /* YearReviewFlowCopy.json */; };
 		FC00000130C000010000000F /* AirportIndex.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC00000130C000010000000E /* AirportIndex.swift */; };
 		FC00000130C0000100000011 /* Airports.tsv in Resources */ = {isa = PBXBuildFile; fileRef = FC00000130C0000100000010 /* Airports.tsv */; };
+		FC00000140C000010000002F /* AirportCities.tsv in Resources */ = {isa = PBXBuildFile; fileRef = FC00000140C000010000002E /* AirportCities.tsv */; };
 		FC00000130C0000100000013 /* YearReviewAnalysis.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC00000130C0000100000012 /* YearReviewAnalysis.swift */; };
 		FC00000130C0000100000015 /* YearReviewEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC00000130C0000100000014 /* YearReviewEngine.swift */; };
 		FC00000130C0000100000017 /* YearReviewFlights.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC00000130C0000100000016 /* YearReviewFlights.swift */; };
@@ -709,6 +710,7 @@
 		FC00000130C000010000000C /* YearReviewFlowCopy.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = "YearReviewFlowCopy.json"; sourceTree = "<group>"; };
 		FC00000130C000010000000E /* AirportIndex.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "AirportIndex.swift"; sourceTree = "<group>"; };
 		FC00000130C0000100000010 /* Airports.tsv */ = {isa = PBXFileReference; lastKnownFileType = text; path = "Airports.tsv"; sourceTree = "<group>"; };
+		FC00000140C000010000002E /* AirportCities.tsv */ = {isa = PBXFileReference; lastKnownFileType = text; path = "AirportCities.tsv"; sourceTree = "<group>"; };
 		FC00000130C0000100000012 /* YearReviewAnalysis.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "YearReviewAnalysis.swift"; sourceTree = "<group>"; };
 		FC00000130C0000100000014 /* YearReviewEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "YearReviewEngine.swift"; sourceTree = "<group>"; };
 		FC00000140C0000100000028 /* YearReviewFlightGaps.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "YearReviewFlightGaps.swift"; sourceTree = "<group>"; };
@@ -1317,6 +1319,7 @@
 			children = (
 				FC00000130C000010000000E /* AirportIndex.swift */,
 				FC00000130C0000100000010 /* Airports.tsv */,
+				FC00000140C000010000002E /* AirportCities.tsv */,
 				FC00000130C0000100000012 /* YearReviewAnalysis.swift */,
 				FC00000130C0000100000014 /* YearReviewEngine.swift */,
 				FC00000140C0000100000028 /* YearReviewFlightGaps.swift */,
@@ -1699,6 +1702,7 @@
 				FC00000140C0000100000023 /* GlobeNightWest.jpg in Resources */,
 				FC00000140C0000100000025 /* FlightFilmCopy.json in Resources */,
 				FC00000130C0000100000011 /* Airports.tsv in Resources */,
+				FC00000140C000010000002F /* AirportCities.tsv in Resources */,
 				FC00000130C0000100000033 /* BarlowCondensed-ExtraBold.ttf in Resources */,
 				FC00000130C0000100000036 /* BarlowCondensed-SemiBold.ttf in Resources */,
 				FC00000130C0000100000038 /* Caveat-Bold.ttf in Resources */,
