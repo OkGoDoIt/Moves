@@ -159,6 +159,13 @@ struct MovesRootView: View {
             await TimelineSchemaUpgrader.waitUntilFinished()
             TimelineSchemaUpgrader.settleReviewQuestions(onViewContext: modelContext)
             controller.hasSettledReviewQuestions = true
+            #if DEBUG
+            // Takes one stop off the way the person would, Undo and all, for a repair asked
+            // for from the Mac: `devicectl … launch --environment-variables`.
+            if let id = ProcessInfo.processInfo.environment["MOVES_REMOVE_STOP"].flatMap(UUID.init(uuidString:)) {
+                editController.removeVisits(ids: [id])
+            }
+            #endif
         }
         .onChange(of: earliestDays.isEmpty) { _, isEmpty in
             if isEmpty {
