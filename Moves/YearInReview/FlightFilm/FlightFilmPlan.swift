@@ -123,6 +123,8 @@ struct FlightFilmPlan: Sendable {
     /// countries are exactly the ones `landings` counts.
     let listings: [Listing]
     let milestones: [Milestone]
+    /// What the large type says when, one after another (`Layout.routes` only).
+    let headlines: [Headline]
     /// Place index → the moment it first shows.
     let placeTimes: [Int: Double]
     /// The opening ends, the last leg ends, and the video ends.
@@ -134,7 +136,7 @@ struct FlightFilmPlan: Sendable {
     private let track: [CameraSample]
     private static let samplesPerSecond = 60.0
 
-    private struct CameraSample: Sendable {
+    struct CameraSample: Sendable {
         var target: FlightFilmVector
         var logDistance: Double
         var tilt: Double
@@ -225,7 +227,12 @@ struct FlightFilmPlan: Sendable {
         var finale = options.showsFinale ? (isShort ? 3.2 : 5.6) : 1.2
         var seen: Set<Int> = [legs[0].from]
         var unscaled = 0.0
-        for index in legs.indices {
+        let framing = options.layout == .routes ? FlightFilmFraming(places: places, layout: layout, options: options) : nil
+        if let framing {
+            framing.setTimes(of: &legs)
+            unscaled = legs.reduce(0) { $0 + $1.end + $1.hold }
+        }
+        for index in legs.indices where framing == nil {
             let leg = legs[index]
             let base = 0.54 + pow(leg.angle / 2, 0.75)
             let isFirstVisit = seen.insert(leg.to).inserted
@@ -299,8 +306,15 @@ struct FlightFilmPlan: Sendable {
         }
         self.milestones = milestones
 
-        self.track = Self.cameraTrack(places: places, legs: legs, layout: layout, options: options,
-                                      opening: opening, finaleStart: clock, duration: clock + finale)
+        if let framing {
+            self.headlines = Self.headlines(legs: legs, options: options, opening: opening, finaleStart: clock)
+            self.track = framing.track(legs: legs, opening: opening, finaleStart: clock, duration: clock + finale,
+                                       finale: Self.finaleView(places: places, legs: legs, layout: layout), samplesPerSecond: Self.samplesPerSecond)
+        } else {
+            self.headlines = []
+            self.track = Self.cameraTrack(places: places, legs: legs, layout: layout, options: options,
+                                          opening: opening, finaleStart: clock, duration: clock + finale)
+        }
     }
 
     /// Home, then every country that counts and every city in one, at the first landing there.
@@ -443,7 +457,13 @@ struct FlightFilmPlan: Sendable {
         let samples = (0..<count).map { raw(Double($0) / samplesPerSecond) }
 
         // Smoothed with a bell a fifth of a second wide, so nothing jerks.
-        let spread = 0.2 * M.clamp(average / 1.2, 0.55, 1.3) * samplesPerSecond
+        return smoothed(samples, spread: 0.2 * M.clamp(average / 1.2, 0.55, 1.3) * samplesPerSecond)
+    }
+
+    /// Each sample as the average of those around it, under a bell of this many samples.
+    static func smoothed(_ samples: [CameraSample], spread: Double) -> [CameraSample] {
+        typealias M = FlightFilmMath
+        let count = samples.count
         let reach = Int((spread * 3).rounded(.up))
         let weights = (-reach...reach).map { exp(-0.5 * pow(Double($0) / spread, 2)) }
         let sum = weights.reduce(0, +)
@@ -464,7 +484,7 @@ struct FlightFilmPlan: Sendable {
     }
 
     /// The last picture: every route in view, the whole globe when they span it.
-    private static func finaleView(
+    static func finaleView(
         places: [Place], legs: [Leg], layout: FlightFilmLayout
     ) -> (target: FlightFilmVector, distance: Double) {
         typealias M = FlightFilmMath

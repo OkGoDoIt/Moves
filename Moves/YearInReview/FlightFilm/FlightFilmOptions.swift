@@ -1,11 +1,20 @@
 import Foundation
 
-/// Everything the person can change about a flight video. The defaults are the video Roger
-/// approved: the neon night globe, 9:16, every label on.
+/// Everything the person can change about a flight video. The defaults are the neon night
+/// globe, 9:16, every label on, one route at a time.
 ///
 /// Saved as JSON in UserDefaults. Every field reads with a default, so a setting added
 /// later never throws away the ones already chosen.
 struct FlightFilmOptions: Codable, Equatable, Sendable {
+    /// What the picture is about.
+    enum Layout: String, Codable, CaseIterable, Identifiable, Sendable {
+        /// The camera frames each flight, under the name of where it goes in large type.
+        case routes
+        /// The camera travels with the plane, over the numbers and the timeline of the year.
+        case year
+        var id: String { rawValue }
+    }
+
     /// The globe, colors, and type together.
     enum Look: String, Codable, CaseIterable, Identifiable, Sendable {
         case neon, gold, daylight, atlas, mono
@@ -98,6 +107,7 @@ struct FlightFilmOptions: Codable, Equatable, Sendable {
         var scale: Double { self == .hd ? 1 : 2 }
     }
 
+    var layout: Layout = .routes
     var look: Look = .neon
     var shape: Shape = .story
     var routeColor: RouteColor = .look
@@ -147,6 +157,8 @@ struct FlightFilmOptions: Codable, Equatable, Sendable {
         func read<Value: Decodable>(_ key: CodingKeys, _ fallback: Value) -> Value {
             (try? values.decodeIfPresent(Value.self, forKey: key)) ?? fallback
         }
+        // Settings saved up to build 122 have none, and open in the newer one.
+        layout = read(.layout, .routes)
         look = read(.look, .neon)
         shape = read(.shape, .story)
         routeColor = read(.routeColor, .look)

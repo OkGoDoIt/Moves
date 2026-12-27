@@ -56,8 +56,9 @@ struct FlightFilmPlaceList {
     private static let rowRatio = 1.36
     private static let flagRatio = 1.42
 
-    /// Nil when there is no list. `floor` is where the numbers begin.
-    init?(plan: FlightFilmPlan, floor: Double, moreText: @escaping (Int) -> String, measure: @escaping Measure) {
+    /// Nil when there is no list. `floor` is where the numbers begin, `ceiling` where the
+    /// words above end, if there are any.
+    init?(plan: FlightFilmPlan, floor: Double, ceiling: Double? = nil, moreText: @escaping (Int) -> String, measure: @escaping Measure) {
         let listings = plan.listings
         guard !listings.isEmpty else { return nil }
         let options = plan.options
@@ -86,8 +87,8 @@ struct FlightFilmPlaceList {
             size = room.size
             arrangements = counts.map { maker.arrange($0.count, at: $0.time) { maker.flow($0, left: $1, room) } }
         } else {
-            let top = max(layout.labelTop, 72)
-            let bottom = layout.wordsAtSide ? floor - 50 : top + (min(floor, layout.wordsTop) - top) * 0.82
+            let top = ceiling ?? max(layout.labelTop, 72)
+            let bottom = layout.wordsAtSide ? floor - 50 : ceiling != nil ? floor : top + (min(floor, layout.wordsTop) - top) * 0.82
             func columns(_ size: Double, _ count: Int) -> Maker.Room { Maker.Room(size: base * size, top: top, extent: bottom - top, bands: count) }
             let smallest = Self.sizes[Self.sizes.count - 1]
             let rooms = Self.sizes.map { columns($0, 1) } + [columns(smallest, 2)]

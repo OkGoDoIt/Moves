@@ -51,7 +51,41 @@ struct FlightFilmLines {
         }
     }
 
+    /// Route by route: the flight on screen thick and bright over a trace of the way ahead,
+    /// the earlier ones thin and dim until the ending shows them all.
+    private func addRoutesInTurn(at time: Double, camera: FlightFilmCamera, to result: inout [FlightFilmSegment]) {
+        typealias M = FlightFilmMath
+        let finale = plan.readout(at: time).finale
+        let current = plan.legIndex(at: time)
+        for (index, leg) in plan.legs.enumerated() where leg.kind != .hidden && time > leg.start - 0.2 {
+            let color = style.route(at: leg.departureDay, of: plan.daysInYear)
+            let next = index + 1 < plan.legs.count ? plan.legs[index + 1].start : plan.finaleStart
+            // Bright until the next one takes over.
+            let heat = (1 - M.step(next - 0.1, next + 0.35, time)) * (1 - finale)
+            if leg.kind == .ground {
+                guard time > leg.start else { continue }
+                let part = index == current ? max(plan.progress(of: leg, at: time), 0.004) : 1
+                addPath(arc(leg, to: part), camera: camera, line: color.opacity(M.mix(0.6, 1, heat)), glow: glowColor(color, strength: M.mix(0.1, 0.5, heat)),
+                        width: M.mix(style.routeWidth, 6, heat), spread: 12, core: 0, dashes: (4, 13), to: &result)
+                continue
+            }
+            if time < leg.end {
+                let ahead = M.step(leg.start - 0.2, leg.start + 0.15, time)
+                addPath(arc(leg, to: 1), camera: camera, line: color.opacity(0.42 * ahead), glow: glowColor(color, strength: 0.1 * ahead),
+                        width: 3, spread: 10, core: 0, dashes: (3, 14), to: &result)
+            }
+            guard time > leg.start else { continue }
+            let part = index == current ? max(plan.progress(of: leg, at: time), 0.004) : 1
+            let rest = M.mix(style.isGlowLight ? 0.5 : 0.62, style.isGlowLight ? 0.72 : 0.86, finale)
+            let width = M.mix(M.mix(style.routeWidth * 0.85, style.routeWidth, finale), 11, heat)
+            let strength = M.mix(M.mix(0.1, 0.42, finale), 0.85, heat)
+            addPath(arc(leg, to: part), camera: camera, line: color.opacity(M.mix(rest, 1, heat)), glow: glowColor(color, strength: strength),
+                    width: width, spread: M.mix(14, 24, heat), core: style.isDashed ? 0 : heat, dashes: style.isDashed ? (20, 15) : nil, to: &result)
+        }
+    }
+
     private func addRoutes(at time: Double, camera: FlightFilmCamera, to result: inout [FlightFilmSegment]) {
+        guard plan.options.layout == .year else { return addRoutesInTurn(at: time, camera: camera, to: &result) }
         let finale = plan.readout(at: time).finale
         let current = plan.legIndex(at: time)
         for (index, leg) in plan.legs.enumerated() where time > leg.start && leg.kind != .hidden {

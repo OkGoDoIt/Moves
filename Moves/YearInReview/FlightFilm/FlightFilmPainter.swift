@@ -13,7 +13,14 @@ final class FlightFilmPainter {
     let style: FlightFilmStyle
     let units: YearReviewUnits
 
-    private let layout: FlightFilmLayout
+    let layout: FlightFilmLayout
+    /// Where the words go in "Route by route"; nil in the other layout.
+    let route: FlightFilmRouteLayout?
+    private let routeRows: RouteRows?
+    /// Too little time for each flight to read more than its city.
+    let isSimple: Bool
+    /// The headlines' type, by their first leg, once each has been fitted.
+    var headlineTypes: [Int: HeadlineType] = [:]
     private let space = CGColorSpaceCreateDeviceRGB()
     private let dates: DateFormatter
     private let newYear: Date
@@ -26,8 +33,11 @@ final class FlightFilmPainter {
     private let labelsOnlyNewPlaces: Bool
     private let stopOnlyPlaces: Set<Int>
     private let block: Block
+    /// Where the numbers begin, and whether there are any, in either layout.
+    private let rowsTop: Double
+    private let hasRows: Bool
     /// The names of the places reached so far, when asked for.
-    private let list: FlightFilmPlaceList?
+    private var list: FlightFilmPlaceList?
     /// Where each name sits beside its airport in the last picture.
     private lazy var finaleLabels: [FinaleLabel] = makeFinaleLabels()
 
@@ -56,25 +66,35 @@ final class FlightFilmPainter {
         stopOnlyPlaces = Set(plan.places.indices).subtracting(stays)
         let block = Block(plan: plan, units: units)
         self.block = block
+        isSimple = plan.secondsPerFlight < 1
+        let route = plan.options.layout == .routes ? FlightFilmRouteLayout.make(plan.options.shape) : nil
+        self.route = route
+        let routeRows = route.map { RouteRows(plan: plan, units: units, route: $0) }
+        self.routeRows = routeRows
+        rowsTop = routeRows?.top ?? block.top
+        hasRows = routeRows?.hasRows ?? block.hasRows
         // Without numbers, where they would have ended: the apps' own buttons are below.
-        let floor = block.hasRows ? block.top - 32 * layout.wordsScale : layout.wordsTop + 320 * layout.wordsScale
-        list = FlightFilmPlaceList(plan: plan, floor: floor, moreText: { FlightFilmCopyKey.placeListMore.text(["count": YearReviewFormat.count($0)]) }) {
-            Self.makeLine($0, Self.makeFont(style.pillFace, isBold: $1, $2)).width
-        }
+        let floor = hasRows ? rowsTop - 32 * layout.wordsScale : layout.wordsTop + 320 * layout.wordsScale
+        let moreText = { FlightFilmCopyKey.placeListMore.text(["count": YearReviewFormat.count($0)]) }
+        let measure = { Self.makeLine($0, Self.makeFont(style.pillFace, isBold: $1, $2)).width }
+        list = nil
+        // Under the headlines, which have to be fitted first.
+        let ceiling = route.map { lowestHeadline($0) + 46 * $0.scale }
+        list = FlightFilmPlaceList(plan: plan, floor: floor, ceiling: ceiling, moreText: moreText, measure: measure)
     }
 
     /// Where the words at the bottom begin: the numbers, or the names in lines above them.
     private func wordsTop(at time: Double) -> Double {
-        guard let list, list.isAtBottom else { return block.top }
-        return min(list.frame(at: time).minY, block.top)
+        guard let list, list.isAtBottom else { return rowsTop }
+        return min(list.frame(at: time).minY, rowsTop)
     }
 
     /// Labels stop where the words begin; beside them there is room to the bottom.
-    private func labelBottom(at time: Double) -> Double {
+    func labelBottom(at time: Double) -> Double {
         layout.wordsAtSide ? layout.labelBottom : min(wordsTop(at: time) - 38 * layout.wordsScale, layout.height - 160)
     }
 
-    private var hasWordsBelow: Bool { block.hasRows || list?.isAtBottom == true }
+    private var hasWordsBelow: Bool { hasRows || list?.isAtBottom == true }
 
     func paint(at time: Double, camera: FlightFilmCamera, in context: CGContext, scale: Double) {
         let readout = plan.readout(at: time)
@@ -85,20 +105,31 @@ final class FlightFilmPainter {
         paintAirports(at: time, camera: camera, isFinale: time > plan.finaleStart, in: context)
         if plan.options.showsPlane { paintPlane(at: time, camera: camera, in: context, scale: scale) }
         paintShade(at: time, in: context)
-        if time <= plan.finaleStart || !plan.options.showsFinale {
-            paintLabels(at: time, camera: camera, in: context)
-        } else {
+        if let route { paintHeadlineShade(at: time, route, in: context) }
+        if time > plan.finaleStart, plan.options.showsFinale {
             paintFinaleLabels(at: time, camera: camera, in: context)
+        } else if let route {
+            paintTags(at: time, camera: camera, route, in: context)
+        } else {
+            paintLabels(at: time, camera: camera, in: context)
         }
         if plan.options.showsTitle { paintTitle(at: time, in: context, scale: scale) }
-        paintNumbers(readout, at: time, in: context)
+        if let route, let routeRows {
+            paintHeadline(at: time, route, in: context)
+            paintRouteNumbers(readout, at: time, rows: routeRows, route, in: context)
+        } else {
+            paintNumbers(readout, at: time, in: context)
+        }
         paintPlaceList(at: time, in: context, scale: scale)
     }
 
     // MARK: On the globe
 
     private func paintAirports(at time: Double, camera: FlightFilmCamera, isFinale: Bool, in context: CGContext) {
-        for (index, shownAt) in plan.placeTimes.sorted(by: { $0.key < $1.key }) {
+        // Route by route, the place ahead has its dot from the take-off.
+        let ahead = route == nil || isFinale ? nil : plan.legs[plan.legIndex(at: time)]
+        for (index, landedAt) in plan.placeTimes.sorted(by: { $0.key < $1.key }) {
+            let shownAt = ahead?.to == index ? min(landedAt, ahead?.start ?? landedAt) : landedAt
             guard time >= shownAt - 0.05, time >= plan.opening - 0.7 * min(plan.opening, 1) else { continue }
             let spot = plan.places[index].point * 1.001
             guard camera.sees(spot) else { continue }
@@ -110,7 +141,8 @@ final class FlightFilmPainter {
                 context.setLineWidth(4 * (1 - part) + 1)
                 context.strokeEllipse(in: CGRect(center: center, radius: 10 + part * 85))
             }
-            let radius: CGFloat = stopOnlyPlaces.contains(index) ? 5 : 8
+            let isEnd = ahead.map { $0.from == index || $0.to == index } ?? false
+            let radius: CGFloat = isEnd ? 11 : stopOnlyPlaces.contains(index) ? 5 : 8
             let dot = CGRect(center: center, radius: radius)
             context.setFillColor(color(style.dot))
             context.fillEllipse(in: dot)
@@ -138,7 +170,7 @@ final class FlightFilmPainter {
         // Half of the climb is enough: at the full slope the plane is all nose at take-off.
         let ahead = M.normalized(course - above * (M.dot(course, above) * 0.6))
         let level = M.normalized(ahead - above * M.dot(ahead, above))
-        let size = M.mix(56, 96, M.clamp(leg.angle * 2.2)) * M.mix(0.55, 1, M.step(0, 0.16, min(part, 1 - part) + 0.02))
+        let size = planeSize(leg, camera: camera) * M.mix(0.55, 1, M.step(0, 0.16, min(part, 1 - part) + 0.02))
         let bank = 0.28 * sin(2 * .pi * part) * (leg.angle > 0.5 ? 1 : 0.3)
 
         // Its shadow, on the ground a little behind.
@@ -168,6 +200,14 @@ final class FlightFilmPainter {
         context.endTransparencyLayer()
         if !style.isDashed { paintPlaneLights(at: time, in: context) }
         context.restoreGState()
+    }
+
+    /// Half its length. Route by route it is larger, and goes by how long the route looks: over
+    /// a short hop a large plane would hide the line.
+    private func planeSize(_ leg: FlightFilmPlan.Leg, camera: FlightFilmCamera) -> Double {
+        guard route != nil else { return M.mix(56, 96, M.clamp(leg.angle * 2.2)) }
+        let long = leg.angle * FlightFilmLayout.focal * layout.height / 2 / camera.distance
+        return M.mix(70, 118, M.clamp((long - 250) / 500))
     }
 
     /// From the plane's own drawing (nose at x 1, right wingtip near y 1) to the picture,
@@ -355,7 +395,7 @@ final class FlightFilmPainter {
         }
     }
 
-    private func flag(for place: FlightFilmPlan.Place) -> String? {
+    func flag(for place: FlightFilmPlan.Place) -> String? {
         flag(forCountry: place.countryCode)
     }
 
@@ -369,14 +409,15 @@ final class FlightFilmPainter {
         return flag
     }
 
-    private func pillWidth(_ text: String, note: String?, hasFlag: Bool, size: Double) -> Double {
+    func pillWidth(_ text: String, note: String?, hasFlag: Bool, size: Double) -> Double {
         let name = line(text, style.pillFace, isBold: true, 38 * size).width
         let noteWidth = note.map { line($0, style.pillFace, isBold: false, 28 * size).width + 16 * size } ?? 0
         return name + noteWidth + (hasFlag ? 54 * size : 0) + 52 * size
     }
 
-    private func paintPill(
-        _ text: String, note: String?, flag: String?, alpha: Double, center: Double, top: Double, anchor: CGPoint,
+    /// `anchor`: the airport a thin line joins it to.
+    func paintPill(
+        _ text: String, note: String?, flag: String?, alpha: Double, center: Double, top: Double, anchor: CGPoint?,
         size: Double, in context: CGContext
     ) {
         guard alpha > 0.01 else { return }
@@ -385,12 +426,14 @@ final class FlightFilmPainter {
         let x = M.clamp(center - width / 2, 40, max(layout.width - 40 - width, 40))
         context.saveGState()
         context.setAlpha(alpha)
-        context.setStrokeColor(color(style.ink, 0.55))
         context.setLineWidth(2)
-        context.move(to: anchor)
-        context.addLine(to: CGPoint(x: M.clamp(anchor.x, x + height / 2, max(x + width - height / 2, x + height / 2)),
-                                    y: anchor.y < top ? top : top + height))
-        context.strokePath()
+        if let anchor {
+            context.setStrokeColor(color(style.ink, 0.55))
+            context.move(to: anchor)
+            context.addLine(to: CGPoint(x: M.clamp(anchor.x, x + height / 2, max(x + width - height / 2, x + height / 2)),
+                                        y: anchor.y < top ? top : top + height))
+            context.strokePath()
+        }
         let shape = CGPath(roundedRect: CGRect(x: x, y: top, width: width, height: height), cornerWidth: height / 2, cornerHeight: height / 2, transform: nil)
         context.addPath(shape)
         context.setFillColor(color(style.pill))
@@ -632,7 +675,7 @@ final class FlightFilmPainter {
         return M.step(0.15 * pace, 0.6 * pace, time) * (1 - M.step(plan.opening - 1.0 * pace, plan.opening - 0.45 * pace, time))
     }
 
-    private var customTitle: String? {
+    var customTitle: String? {
         let title = plan.options.title.trimmingCharacters(in: .whitespacesAndNewlines)
         return title.isEmpty ? nil : title
     }
@@ -730,18 +773,22 @@ final class FlightFilmPainter {
         if let baseline = block.captionLine, finale > 0 {
             let length = plan.duration - plan.finaleStart
             context.setAlpha(M.step(plan.finaleStart + length * 0.21, plan.finaleStart + length * 0.32, time))
-            var parts: [String] = []
-            let laps = plan.totalMeters / FlightFilmPlan.earthMeters
-            if plan.options.showsDistance, laps >= 0.1 { parts.append(FlightFilmCopyKey.laps.text(["times": YearReviewFormat.times(laps)])) }
-            if plan.options.showsCredit { parts.append(FlightFilmCopyKey.credit.text()) }
-            let words = parts.joined(separator: FlightFilmCopyKey.separator.text())
-            draw(line(words, style.textFace, isBold: false, 34), x: 0, baseline: baseline, style.ink.opacity(0.75), in: context)
+            draw(line(captionText, style.textFace, isBold: false, 34), x: 0, baseline: baseline, style.ink.opacity(0.75), in: context)
         }
         context.restoreGState()
     }
 
+    /// The last line of the ending.
+    var captionText: String {
+        var parts: [String] = []
+        let laps = plan.totalMeters / FlightFilmPlan.earthMeters
+        if plan.options.showsDistance, laps >= 0.1 { parts.append(FlightFilmCopyKey.laps.text(["times": YearReviewFormat.times(laps)])) }
+        if plan.options.showsCredit { parts.append(FlightFilmCopyKey.credit.text()) }
+        return parts.joined(separator: FlightFilmCopyKey.separator.text())
+    }
+
     /// Rounded to the unit, so a short start does not flicker between "9.9" and "10".
-    private func wholeMeters(_ meters: Double) -> Double {
+    func wholeMeters(_ meters: Double) -> Double {
         guard !units.showsBoth else { return meters < 16_100 ? 0 : meters }
         return (meters / units.metersPerUnit).rounded() < 10 ? 0 : meters
     }
@@ -786,7 +833,7 @@ final class FlightFilmPainter {
         }
     }
 
-    private func countsText(_ readout: FlightFilmPlan.Readout) -> String {
+    func countsText(_ readout: FlightFilmPlan.Readout) -> String {
         [
             FlightFilmCopyKey.counted(readout.flights, one: .flightsOne, other: .flightsOther),
             FlightFilmCopyKey.counted(readout.airports, one: .airportsOne, other: .airportsOther),
@@ -794,7 +841,7 @@ final class FlightFilmPainter {
         ].joined(separator: FlightFilmCopyKey.separator.text())
     }
 
-    private func lapText(_ laps: Int) -> String {
+    func lapText(_ laps: Int) -> String {
         switch laps {
         case 1: return FlightFilmCopyKey.lapOnce.text()
         case 2: return FlightFilmCopyKey.lapTwice.text()
@@ -803,27 +850,34 @@ final class FlightFilmPainter {
     }
 
     /// "JAN 22", from days since January 1.
-    private func date(_ day: Double) -> String {
+    func date(_ day: Double) -> String {
         dates.string(from: newYear.addingTimeInterval(day * 86_400)).localizedUppercase
     }
 
     // MARK: Drawing
 
-    private struct Line {
+    struct Line {
         var line: CTLine
         var width: Double
         var capHeight: Double
     }
 
-    private func line(_ text: String, _ face: FlightFilmStyle.Face, isBold: Bool, _ size: Double, spacing: Double = 0) -> Line {
-        let key = "\(isBold ? face.bold : face.regular) \(size * face.scale)"
-        let font = fonts[key] ?? Self.makeFont(face, isBold: isBold, size)
+    /// `isCounting`: figures of one width, so a centered number does not shiver as it runs.
+    func line(_ text: String, _ face: FlightFilmStyle.Face, isBold: Bool, _ size: Double, spacing: Double = 0, isCounting: Bool = false) -> Line {
+        let key = "\(isBold ? face.bold : face.regular) \(size * face.scale)\(isCounting ? " counting" : "")"
+        let font = fonts[key] ?? (isCounting ? Self.evenFigures(Self.makeFont(face, isBold: isBold, size)) : Self.makeFont(face, isBold: isBold, size))
         fonts[key] = font
         return Self.makeLine(text, font, spacing: spacing)
     }
 
     private static func makeFont(_ face: FlightFilmStyle.Face, isBold: Bool, _ size: Double) -> CTFont {
         CTFontCreateWithName((isBold ? face.bold : face.regular) as CFString, size * face.scale, nil)
+    }
+
+    private static func evenFigures(_ font: CTFont) -> CTFont {
+        let descriptor = CTFontDescriptorCreateCopyWithFeature(
+            CTFontCopyFontDescriptor(font), kNumberSpacingType as CFNumber, kMonospacedNumbersSelector as CFNumber)
+        return CTFontCreateCopyWithAttributes(font, 0, nil, descriptor)
     }
 
     private static func makeLine(_ text: String, _ font: CTFont, spacing: Double = 0) -> Line {
@@ -838,7 +892,7 @@ final class FlightFilmPainter {
         return Line(line: made, width: width, capHeight: CTFontGetCapHeight(font))
     }
 
-    private func draw(_ line: Line, x: Double, baseline: Double, _ tint: FlightFilmColor, in context: CGContext) {
+    func draw(_ line: Line,x: Double, baseline: Double, _ tint: FlightFilmColor, in context: CGContext) {
         context.setFillColor(color(tint))
         // The picture's y runs down; letters' runs up.
         context.textMatrix = CGAffineTransform(scaleX: 1, y: -1)
@@ -866,16 +920,16 @@ final class FlightFilmPainter {
         return path
     }
 
-    private func color(_ color: FlightFilmColor, _ alpha: Double = 1) -> CGColor {
+    func color(_ color: FlightFilmColor,_ alpha: Double = 1) -> CGColor {
         CGColor(colorSpace: space, components: [CGFloat(color.red), CGFloat(color.green), CGFloat(color.blue), CGFloat(M.clamp(color.alpha * alpha))])
             ?? CGColor(gray: 1, alpha: M.clamp(color.alpha * alpha))
     }
 
-    private func gradient(_ colors: [FlightFilmColor], _ places: [Double]) -> CGGradient? {
+    func gradient(_ colors: [FlightFilmColor], _ places: [Double]) -> CGGradient? {
         CGGradient(colorsSpace: space, colors: colors.map { color($0) } as CFArray, locations: places.map { CGFloat($0) })
     }
 
-    private func fill(_ path: CGPath, from: CGPoint, to: CGPoint, _ colors: [FlightFilmColor], _ places: [Double], in context: CGContext) {
+    func fill(_ path: CGPath, from: CGPoint, to: CGPoint, _ colors: [FlightFilmColor], _ places: [Double], in context: CGContext) {
         guard let gradient = gradient(colors, places) else { return }
         context.saveGState()
         context.addPath(path)
