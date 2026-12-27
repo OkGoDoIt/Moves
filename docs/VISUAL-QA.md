@@ -251,7 +251,7 @@ looked at one by one and 0.3 seconds apart over several flights in a row.
 
 | Flow | Observed result |
 |---|---|
-| Three flights in a row, 9:16 | One name at a time; it changes in the first third of a second of each flight. Both airports stay in view between the headline and the numbers. |
+| Three flights in a row, 9:16 | One name at a time: it fades out in 0.2 seconds, and the next fades in after it, at take-off. Both airports stay in view between the headline and the numbers. |
 | Motion, 30 flights at Standard | 84 seconds, 2.5 a flight. The view doubles or halves in size at most 1.24 times a second (2.62 in Whole year), and the picture moves at most 1,078 points a second (3,902). |
 | Every shape and style | Headline, tags, and numbers read on all five styles. In 16:9 the words stand at the left and the route at the right. |
 | Long names | Two lines, never cut off. The code tags give way when there are no codes. |
