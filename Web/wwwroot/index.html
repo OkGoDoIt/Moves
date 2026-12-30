@@ -19,7 +19,10 @@
 <section id="card" hidden>
   <canvas width="1200" height="1500" role="img"></canvas>
   <div class="panel">
-    <h1>Around Earth</h1>
+    <h1 id="story">Around Earth</h1>
+    <div id="styles" class="units looks" role="group" aria-label="Card style">
+      <button>Orbit</button><button>Atlas</button><button>Track</button>
+    </div>
     <p id="detail"></p>
     <div class="actions">
       <button class="primary share">Share link</button>
@@ -37,9 +40,10 @@
     </div>
     <h1 id="makerTitle">Around Earth</h1>
     <p id="makerHint">See how far you’ve gone in laps around the equator.</p>
-    <label>Activity<select name="activity"><option>Walking</option><option>Running</option><option>Cycling</option></select></label>
+    <label>Activity<select name="activity"><option>Walking</option><option>Running</option><option>Cycling</option><option>Travel</option></select></label>
     <label id="alias" hidden>Nickname<input name="alias" autocomplete="off" disabled maxlength="24" required></label>
     <label><span id="distanceLabel">Total distance</span> (<span class="unit">km</span>)<input name="total" type="number" inputmode="decimal" min="0.1" max="10000000" step="0.1" required></label>
+    <label id="design">Card style<select name="look"><option value="Orbit">Orbit · Earth laps</option><option value="Atlas">Atlas · Distance</option><option value="Track">Track · Marathons</option></select></label>
     <label id="yearLabel">Starting year <small>Optional</small><input name="start" type="number" min="1800" inputmode="numeric"></label>
     <button class="primary" id="preview">Preview card</button>
     <p>A copy stays in the link. Share only what you’d like others to see.</p>

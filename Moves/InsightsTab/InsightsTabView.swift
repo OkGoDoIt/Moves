@@ -529,8 +529,8 @@ struct InsightsTabView: View {
                 Image("DistanceEarth")
                     .resizable().frame(width: 44, height: 44).clipShape(Circle())
                 VStack(alignment: .leading, spacing: 3) {
-                    Text("Around Earth").font(.system(.headline, design: .rounded))
-                    Text("Your distance and friends’ leaderboards")
+                    Text("Distance cards").font(.system(.headline, design: .rounded))
+                    Text("Earth laps, marathons, and friends")
                         .font(.system(.subheadline, design: .rounded))
                         .foregroundStyle(.secondary)
                 }

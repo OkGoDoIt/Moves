@@ -1,6 +1,6 @@
 const $ = selector => document.querySelector(selector)
 const params = new URLSearchParams(location.hash.slice(1))
-const activities = ['Walking', 'Running', 'Cycling']
+const activities = ['Walking', 'Running', 'Cycling', 'Travel']
 const currentYear = new Date().getFullYear()
 const uuid = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i
 const board = params.get('board')
@@ -65,11 +65,22 @@ for (const button of document.querySelectorAll('.share')) button.onclick = async
   }
 }
 
-// Draw the preview and the saved PNG from the same pixels. The year range and
-// distance in tenths of a kilometer are the only personal fields in the fragment.
+// Draw the preview and the saved PNG from the same pixels. Re-share only displayed fields.
 const [activity, raw, start, end] = (params.get('card') ?? '').split('.')
 const total = Number(raw)
+const looks = ['Orbit','Atlas','Track']
+let look = looks.includes(params.get('look')) ? params.get('look') : 'Orbit'
+const stat = /^(days|streak|time|best)\.(\d{1,9})$/.exec(params.get('stat'))
+const requestedMonth = Number(params.get('month'))
+const month = Math.floor(requestedMonth/100) === Number(end) && Number.isInteger(requestedMonth) &&
+  requestedMonth%100 >= 1 && requestedMonth%100 <= 12 ? requestedMonth : 0
+for (const button of document.querySelectorAll('#styles button')) {
+  button.onclick = () => {look = button.textContent; paint()}
+}
 function paint() {
+  for (const button of document.querySelectorAll('#styles button'))
+    button.setAttribute('aria-pressed',button.textContent===look)
+  $('#story').textContent = look==='Track' ? 'Marathon equivalent' : 'Around Earth'
   const canvas = $('canvas'), ctx = canvas.getContext('2d')
   const tau = Math.PI * 2, top = -Math.PI / 2
   const lap = 400750 // 40,075.017 km, at the card's 100 m precision
@@ -78,16 +89,33 @@ function paint() {
     Math.min(99.9,progress*100).toFixed(1) + '%'
   const line = laps === 0 ? 'of the way around Earth' :
     progress === 0 ? (laps === 1 ? '1 lap around Earth' : laps + ' laps around Earth') : 'of lap ' + (laps + 1) + ' around Earth'
-  const years = Number(start) ? (start === end ? start : start + ' – ' + end) : 'All time'
-  const caption = laps ? laps + (laps === 1 ? ' lap' : ' laps') + ' complete' : 'To the first lap'
-  const digits = total >= 10000 && total%10 === 0 && unit === 'km' ? 0 : 1
-  const remaining = lap - total % lap
-  const left = distance(total, digits), right = distance(remaining,remaining >= 10000 && remaining%10 === 0 && unit === 'km' ? 0 : 1)
-  const footer = laps ? 'To lap ' + (laps + 1) : caption
-  const description = activity + ' · ' + years + '. ' + left + ', ' + percent + ' ' + line + '. ' +
-    (laps ? caption + '.' : right + ' to the first lap.')
-  canvas.setAttribute('aria-label',description)
-  $('#detail').textContent = 'One lap along the equator is ' + distance(lap,0) + '.'
+  const years = month ? new Date(end,month%100-1,1).toLocaleString('en-US',{month:'short',year:'numeric'}) :
+    Number(start) ? (start === end ? start : start + ' – ' + end) : 'All time'
+  const compact = value => distance(value,value >= 10000 && value%10 === 0 && unit === 'km' ? 0 : 1)
+  const left = compact(total), count=total*100/42195
+  const decimal = count < 10 ? 2 : 1
+  const marathonText = count > 0 && count < .005 ? '<0.01' : count.toLocaleString('en-US',
+    {minimumFractionDigits:decimal,maximumFractionDigits:decimal})
+  let right = compact(lap - total % lap), footer = laps ? 'To lap ' + (laps + 1) : 'To the first lap'
+  if (look === 'Track') {
+    right = distance(Math.round((1+Math.floor(count)-count)*421.95))
+    footer = 'To the next one'
+  }
+  if (stat) {
+    const n = Number(stat[2])
+    switch (stat[1]) {
+      case 'days': right = n.toLocaleString('en-US'); footer = 'Active days'; break
+      case 'streak': right = n.toLocaleString('en-US') + (n===1?' day':' days'); footer = 'Longest streak'; break
+      case 'best': right = distance(n); footer = 'Best day'; break
+      case 'time':
+        right = n<60 ? n+' min' : Math.floor(n/60).toLocaleString('en-US')+' h '+n%60+' m'
+        footer = 'Time moving'
+    }
+  }
+  const comparison = look==='Track' ? marathonText+' marathon distances' : percent+' '+line
+  canvas.setAttribute('aria-label',activity+' · '+years+'. '+left+', '+comparison+'. '+footer+' '+right+'.')
+  $('#detail').textContent = look==='Track' ? 'One marathon is 42.195 km.' : 'One lap along the equator is '+distance(lap,0)+'.'
+  if (stat && ['days','streak'].includes(stat[1])) $('#detail').textContent += ' Active days include at least 500 m of this activity.'
   ctx.save()
   ctx.scale(3,3)
   const sky = ctx.createRadialGradient(180,125,15,200,145,303)
@@ -107,55 +135,121 @@ function paint() {
     ctx.fillStyle = color
     ctx.fillText(content,x,y,max)
   }
-  const mint='#94ffd1', gray='#c0cede'
-  text('Moves',25,39,20,780,'#fff','left')
-  text(activity,375,38,16,650,mint,'right')
-  ctx.save()
-  ctx.translate(200,180)
-  ctx.lineCap = 'round'
-  for (let i=0;i<60;i++) {
-    ctx.rotate(tau/60)
-    ctx.strokeStyle = i%5 ? '#7097a980' : '#a6cddd'
-    ctx.lineWidth = i%5 ? 1 : 1.5
+  const ink='#0f2e36', teal='#05664f'
+  function planet(x,y,size) {
+    ctx.save()
     ctx.beginPath()
-    ctx.moveTo(0,-120)
-    ctx.lineTo(0,i%5 ? -122 : -125)
-    ctx.stroke()
+    ctx.arc(x,y,size/2,0,tau)
+    ctx.clip()
+    ctx.drawImage(globe,x-size/2,y-size/2,size,size)
+    ctx.restore()
   }
-  ctx.beginPath()
-  ctx.arc(0,0,110,0,tau)
-  ctx.strokeStyle = '#ffffff2e'
-  ctx.lineWidth = 7
-  ctx.stroke()
-  if (total) {
-    const angle=top+(progress||1)*tau
+  if (look === 'Atlas') {
+    ctx.fillStyle='#fffbea'
+    ctx.fillRect(0,0,400,500)
+    ctx.lineWidth=1
+    ctx.strokeStyle='#05664f29'
+    for (let i=0;i<5;i++) {
+      ctx.beginPath()
+      ctx.arc(351,345,166+14*i,0,tau)
+      ctx.stroke()
+    }
+    planet(351,345,306)
+    text('Moves',25,39,20,780,ink,'left')
+    text(years,375,38,16,650,ink,'right')
+    text(activity.toUpperCase(),25,100,15,700,teal,'left')
+    text(left,25,156,56,810,ink,'left',350)
+    text(percent,25,271,40,820,teal,'left',160)
+    if (line.length > 18) {
+      const split = line.lastIndexOf(' around')
+      text(line.slice(0,split),25,296,16,650,ink,'left',155)
+      text(line.slice(split+1),25,316,16,650,ink,'left',155)
+    } else text(line,25,296,16,650,ink,'left',155)
+    text(right,25,440,22,740,ink,'left',160)
+    text(footer,25,466,15,520,ink,'left',160)
+  } else if (look === 'Track') {
+    ctx.fillStyle='#ffd14a'
+    ctx.fillRect(0,0,400,500)
+    text('MOVES',25,39,19,850,ink,'left')
+    text(activity.toUpperCase(),375,38,15,700,ink,'right')
+    ctx.save()
+    ctx.transform(1,0,-.14,1,20,0)
+    text(marathonText,25,136,83,900,ink,'left',345)
+    ctx.restore()
+    text('marathon distances',25,176,24,730,ink,'left',340)
+    ctx.save()
+    ctx.translate(153,303)
+    ctx.rotate(-9*Math.PI/180)
+    ctx.lineWidth=5
+    ctx.strokeStyle=ink
+    for (let i=0;i<5;i++) {
+      const w=448-i*21, h=175-i*21
+      ctx.beginPath()
+      ctx.roundRect(-w/2,-h/2,w,h,h/2)
+      ctx.stroke()
+    }
+    planet(136,0,77)
+    ctx.fillStyle=ink
+    for (let i=0;i<3;i++) ctx.fillRect(41.5+i*14,45,5,42)
+    ctx.restore()
+    text(left,24,450,22,740,ink,'left',170)
+    text(years,24,475,15,520,ink,'left')
+    text(right,376,450,22,740,ink,'right',170)
+    text(footer,376,475,15,520,ink,'right')
+  } else {
+    const mint='#94ffd1', gray='#c0cede'
+    text('Moves',25,39,20,780,'#fff','left')
+    text(activity,375,38,16,650,mint,'right')
+    ctx.save()
+    ctx.translate(200,180)
+    ctx.lineCap = 'round'
+    for (let i=0;i<60;i++) {
+      ctx.rotate(tau/60)
+      ctx.strokeStyle = i%5 ? '#7097a980' : '#a6cddd'
+      ctx.lineWidth = i%5 ? 1 : 1.5
+      ctx.beginPath()
+      ctx.moveTo(0,-120)
+      ctx.lineTo(0,i%5 ? -122 : -125)
+      ctx.stroke()
+    }
     ctx.beginPath()
-    ctx.arc(0,0,110,top,angle)
-    ctx.strokeStyle = mint
+    ctx.arc(0,0,110,0,tau)
+    ctx.strokeStyle = '#ffffff2e'
+    ctx.lineWidth = 7
     ctx.stroke()
+    if (total) {
+      const angle=top+(progress||1)*tau
+      ctx.beginPath()
+      ctx.arc(0,0,110,top,angle)
+      ctx.strokeStyle = mint
+      ctx.stroke()
+      ctx.beginPath()
+      ctx.arc(110*Math.cos(angle),110*Math.sin(angle),6,0,tau)
+      ctx.fillStyle = '#fff'
+      ctx.shadowColor = mint
+      ctx.shadowBlur = 19
+      ctx.fill()
+    }
     ctx.beginPath()
-    ctx.arc(110*Math.cos(angle),110*Math.sin(angle),6,0,tau)
-    ctx.fillStyle = '#fff'
-    ctx.shadowColor = mint
-    ctx.shadowBlur = 19
-    ctx.fill()
+    ctx.arc(0,0,94,0,tau)
+    ctx.clip()
+    ctx.drawImage(globe,-94,-94,188,188)
+    ctx.restore()
+    text(percent,200,360,54,820,mint)
+    text(line,200,389,18)
+    ctx.fillStyle = '#ffffff2e'
+    ctx.fillRect(24,412,352,1)
+    text(left,24,450,22,740,'#fff','left',170)
+    text(years,24,475,15,520,gray,'left')
+    text(right,376,450,22,740,'#fff','right',170)
+    text(footer,376,475,15,520,gray,'right')
   }
-  ctx.beginPath()
-  ctx.arc(0,0,94,0,tau)
-  ctx.clip()
-  ctx.drawImage(globe,-94,-94,188,188)
-  ctx.restore()
-  text(percent,200,360,54,820,mint)
-  text(line,200,389,18)
-  ctx.fillStyle = '#ffffff2e'
-  ctx.fillRect(24,412,352,1)
-  text(left,24,450,22,740,'#fff','left',170)
-  text(years,24,475,15,520,gray,'left')
-  text(right,376,450,22,740,'#fff','right',170)
-  text(footer,376,475,15,520,gray,'right')
   ctx.restore()
   const link = new URL(location.href)
   link.hash = 'card=' + [activity,raw,start,end].join('.') + '&unit=' + unit
+  if (look !== 'Orbit') link.hash += '&look=' + look
+  if (stat) link.hash += '&stat=' + stat[0]
+  if (month) link.hash += '&month=' + month
   sharedURL = link.href
 }
 $('#save').onclick = () => {
@@ -172,6 +266,7 @@ function changeMode(group) {
     'See how far you’ve gone in laps around the equator.'
   $('#alias').hidden = !group
   $('#yearLabel').hidden = group
+  $('#design').hidden = group
   $('#distanceLabel').textContent = group ? 'This month’s distance' : 'Total distance'
   const f = $('#maker').elements
   f.alias.disabled = !group
@@ -193,7 +288,7 @@ $('#maker').onsubmit = event => {
       score:amount+'.'+name}).toString().replaceAll('+','%20')
     return
   }
-  location.hash = 'card=' + [f.activity.value,amount,f.start.value||0,currentYear].join('.') + '&unit=' + unit
+  location.hash = 'card=' + [f.activity.value,amount,f.start.value||0,currentYear].join('.') + '&unit=' + unit + '&look=' + f.look.value
 }
 addEventListener('hashchange', () => location.reload())
 

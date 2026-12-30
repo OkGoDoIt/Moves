@@ -13,7 +13,7 @@ public sealed class Boards(DbContextOptions<Boards> options) : DbContext(options
     }
 }
 
-public enum Activity { Walking, Running, Cycling }
+public enum Activity { Walking, Running, Cycling, Travel }
 
 public sealed class Board
 {

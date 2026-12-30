@@ -72,3 +72,7 @@ b{font-variant-numeric:tabular-nums;white-space:nowrap}
 #forward.primary{grid-row:1}
 #board .panel:has(#forward.primary) #access{grid-row:2}
 #board .panel:has(#forward.primary) #invited{padding-top:18px;border-top:1px solid #c1d2d8}
+
+.looks{gap:2px}
+.looks button{width:33.33%;min-height:44px}
+@media(max-width:820px){#styles{grid-row:1}#card .actions{grid-row:2}}

@@ -52,4 +52,30 @@ final class DistanceProgressTests: XCTestCase {
         XCTAssertTrue(board.url(base: base, inviting: true).absoluteString.contains("invite"))
         XCTAssertNil(DistanceRequest(url: URL(string: "moves://distance/create")!))
     }
+
+    func testCustomCardsUseTheSelectedPeriodAndExposeJustOneOptionalHighlight() throws {
+        let jan = Date(timeIntervalSince1970: 1_767_225_600)
+        func day(_ offset: Double, _ distance: Double, _ mode: TransportMode = .walking) -> InsightsDayRecord {
+            let date = jan.addingTimeInterval(offset * 86400)
+            return InsightsDayRecord(dayStart: date, moves: [
+                .init(startDate: date, endDate: date.addingTimeInterval(600), duration: 600,
+                      distanceMeters: distance, mode: mode)
+            ])
+        }
+        let totals = DistanceTotals(days: [
+            day(3, 3000), day(1, 400), day(-1, 4000), day(0, 800), day(1, 200), day(2, 9000, .plane)
+        ], now: jan.addingTimeInterval(4 * 86400), zone: .gmt)
+        let month = totals.card(for: .walking, period: 202601, look: .track, highlight: .streak)
+        XCTAssertEqual(month.extra, 2)
+        XCTAssertEqual(month.tenthsKm, 44)
+        XCTAssertEqual(totals.card(for: .walking, period: 2026, highlight: .days).extra, 3)
+        XCTAssertEqual(totals.card(for: .walking, highlight: .best).extra, 40)
+        XCTAssertEqual(totals.card(for: .travel, period: 202601, highlight: .time).extra, 50)
+        XCTAssertEqual(totals.card(for: .travel).tenthsKm, 174)
+        XCTAssertEqual(totals.card(for: .walking, period: 2025).tenthsKm, 40)
+        let base = URL(string: "https://example.org/")!
+        XCTAssertEqual(month.link(base: base, metric: true).fragment,
+                       "card=Walking.44.2026.2026&unit=km&look=Track&month=202601&stat=streak.2")
+        XCTAssertNil(totals.card(for: .walking).extra)
+    }
 }
