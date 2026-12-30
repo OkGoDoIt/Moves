@@ -29,6 +29,7 @@ struct DistanceTotals: Equatable, Sendable {
         calendar.timeZone = zone
         year = calendar.component(.year, from: now)
         for day in days where day.dayStart <= now {
+            guard !day.moves.isEmpty else { continue }
             let y = calendar.component(.year, from: day.dayStart)
             let month = y * 100 + calendar.component(.month, from: day.dayStart)
             for move in day.moves {
@@ -86,7 +87,7 @@ struct DistanceCard: Equatable, Sendable {
 
     static func distance(_ value: Int, compact: Bool = false, metric: Bool) -> String {
         let amount = Double(value) / (metric ? 10 : 16.09344)
-        let digits = compact && value >= 10_000 ? 0 : 1
+        let digits = compact && value >= 10_000 && value.isMultiple(of: 10) && metric ? 0 : 1
         return amount.formatted(.number.precision(.fractionLength(digits))) + (metric ? " km" : " mi")
     }
 

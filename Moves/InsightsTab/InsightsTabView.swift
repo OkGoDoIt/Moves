@@ -142,7 +142,7 @@ struct InsightsTabView: View {
         }
         .onChange(of: rootController.distanceRequest) { _, _ in openDistanceIfRequested() }
         .sheet(item: $distanceRequest) { request in
-            DistanceView(store: store, initial: request.board)
+            DistanceView(store: store, initial: request)
                 .id(request.id)
         }
         .sheet(item: $yearReviewPresentation) { presentation in
@@ -530,7 +530,7 @@ struct InsightsTabView: View {
                     .resizable().frame(width: 44, height: 44).clipShape(Circle())
                 VStack(alignment: .leading, spacing: 3) {
                     Text("Around Earth").font(.system(.headline, design: .rounded))
-                    Text(DistanceHost.boards == nil ? "Your distance in laps around Earth" : "Your distance and friends’ leaderboards")
+                    Text("Your distance and friends’ leaderboards")
                         .font(.system(.subheadline, design: .rounded))
                         .foregroundStyle(.secondary)
                 }
@@ -845,6 +845,7 @@ final class InsightsStore {
     private(set) var hasLoaded = false
     private(set) var hasRecordedActivity = false
     private(set) var distanceTotals = DistanceTotals()
+    @ObservationIgnored private var distanceDay: Date?
 
     @ObservationIgnored
     private var cache: [String: InsightsSnapshot] = [:]
@@ -913,6 +914,8 @@ final class InsightsStore {
         }
         loadGeneration += 1
         let load = loadGeneration
+        let today = calendar.startOfDay(for: now)
+        let sameDay = today == distanceDay
         let current = hasLoaded && !recordsReleased
             ? InsightsSource(days: records, hasRecordedActivity: hasRecordedActivity)
             : nil
@@ -934,11 +937,15 @@ final class InsightsStore {
             // shows. Comparing the whole history happens here, not on the main actor, and
             // an unchanged read leaves the snapshot, and every view built on it, alone.
             let daysChanged = source.days != current?.days
-            let distances = DistanceTotals(days: source.days, now: now, zone: calendar.timeZone)
+            let distances = daysChanged || !sameDay
+                ? DistanceTotals(days: source.days, now: now, zone: calendar.timeZone) : nil
             await MainActor.run {
                 self.finishRead()
                 guard load == self.loadGeneration else { return }
-                if self.distanceTotals != distances { self.distanceTotals = distances }
+                if let distances {
+                    self.distanceDay = today
+                    if self.distanceTotals != distances { self.distanceTotals = distances }
+                }
                 self.apply(source, daysChanged: daysChanged, now: now, calendar: calendar)
             }
         }

@@ -2,18 +2,22 @@ import SwiftUI
 
 struct DistanceView: View {
     let store: InsightsStore
+    @Environment(\.colorScheme) private var scheme
     @Environment(\.dismiss) private var dismiss
     @State private var activity = DistanceActivity.walking
     @State private var metric = MovesStatisticsFormatting.roadUnitMeters == 1_000
-    @State private var path: [BoardLink]
+    @State private var path: NavigationPath
     @State private var library: BoardLibrary?
     @State private var failure: String?
     @State private var busy = false
     @State private var picture: Image?
 
-    init(store: InsightsStore, initial: BoardLink?) {
+    init(store: InsightsStore, initial: DistanceRequest) {
         self.store = store
-        _path = State(initialValue: initial.map { [$0] } ?? [])
+        var path = NavigationPath()
+        if let link = initial.board { path.append(link) }
+        if let copy = initial.copy { path.append(copy) }
+        _path = State(initialValue: path)
     }
 
     private var card: DistanceCard { store.distanceTotals.card(for: activity) }
@@ -37,7 +41,14 @@ struct DistanceView: View {
                                 .font(.subheadline).foregroundStyle(.secondary)
                         }
                     } else { ProgressView().padding() }
-                    if let library { groups(library) }
+                    if let library {
+                        groups(library)
+                    } else if DistanceHost.boards == nil {
+                        NavigationLink(value: MonthlyCopy(activity: activity)) {
+                            Label("Compare with friends", systemImage: "person.2.fill")
+                                .frame(maxWidth: .infinity)
+                        }.buttonStyle(.bordered).controlSize(.large)
+                    }
                 }
                 .frame(maxWidth: 460)
                 .padding(.horizontal, 18).padding(.vertical, 12)
@@ -46,6 +57,9 @@ struct DistanceView: View {
             .background(MovesPalette.backgroundTop)
             .navigationTitle("Around Earth")
             .navigationBarTitleDisplayMode(.inline)
+            .navigationDestination(for: MonthlyCopy.self) { copy in
+                MonthlyCopyView(copy: copy, store: store, metric: metric)
+            }
             .navigationDestination(for: BoardLink.self) { link in
                 if let library {
                     DistanceBoardView(link: link, library: library, store: store, metric: metric)
@@ -76,6 +90,7 @@ struct DistanceView: View {
                 if let image = renderer.uiImage { picture = Image(uiImage: image) }
             }
         }
+        .tint(scheme == .dark ? DistanceArtwork.mint : DistanceArtwork.action)
         .task {
             if let base = DistanceHost.boards, library == nil { library = BoardLibrary(base: base) }
         }
@@ -88,7 +103,7 @@ struct DistanceView: View {
                 VStack { shareButtons }
             }
             .controlSize(.large)
-            Text("Only this card is shared. Anyone with a copy or link can keep it or pass it on.")
+            Text("Anyone with this image or link can save and forward it.")
                 .multilineTextAlignment(.center)
                 .font(.footnote).foregroundStyle(.secondary)
         }
@@ -98,10 +113,10 @@ struct DistanceView: View {
         if let picture {
             ShareLink(item: picture, preview: SharePreview("Around Earth", image: picture)) {
                 Label("Share image", systemImage: "square.and.arrow.up")
-            }.buttonStyle(.borderedProminent)
+            }.buttonStyle(.borderedProminent).tint(DistanceArtwork.action)
         }
         if let base = DistanceHost.cards {
-            ShareLink(item: card.link(base: base, metric: metric), preview: SharePreview("Around Earth")) {
+            ShareLink(item: card.link(base: base, metric: metric), preview: SharePreview("Around Earth", image: picture ?? Image("DistanceEarth"), icon: Image("DistanceEarth"))) {
                 Label("Share link", systemImage: "link")
             }.buttonStyle(.bordered)
         }
@@ -114,7 +129,7 @@ struct DistanceView: View {
             if library.unavailable {
                 Text(BoardError.storage.localizedDescription)
             } else {
-                ForEach(Array(library.saved.enumerated()), id: \.element.id) { index, member in
+                ForEach(library.saved) { member in
                     Button { path.append(member.link) } label: {
                         HStack {
                             Text(member.activity.rawValue)
@@ -161,6 +176,7 @@ struct DistanceView: View {
 struct DistanceArtwork: View {
     let card: DistanceCard
     let metric: Bool
+    static let action = Color(red: 0.02, green: 0.40, blue: 0.31)
     static let mint = Color(red: 0.58, green: 1, blue: 0.82)
     static let sky = RadialGradient(colors: [Color(red: 0.08, green: 0.32, blue: 0.46),
                                              Color(red: 0.027, green: 0.075, blue: 0.153)],

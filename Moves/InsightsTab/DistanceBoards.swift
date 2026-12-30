@@ -5,6 +5,7 @@ import Observation
 struct DistanceRequest: Identifiable, Equatable {
     let id = UUID()
     var board: BoardLink?
+    var copy: MonthlyCopy?
 
     init() {}
 
@@ -12,6 +13,11 @@ struct DistanceRequest: Identifiable, Equatable {
     /// an edit token, or change the server the app is willing to contact.
     init?(url: URL) {
         guard url.scheme == "moves", url.host == "distance" else { return nil }
+        if url.fragment != nil {
+            guard let copy = MonthlyCopy(url: url) else { return nil }
+            self.copy = copy
+            return
+        }
         if url.path.isEmpty || url.path == "/" { return }
         guard url.pathComponents.count == 2, let id = UUID(uuidString: url.lastPathComponent) else { return nil }
         let value = URLComponents(url: url, resolvingAgainstBaseURL: false)?
@@ -139,7 +145,7 @@ struct BoardPayload: Encodable {
 
 private final class NoBoardRedirects: NSObject, URLSessionTaskDelegate {
     func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
-                    newRequest request: URL, completionHandler: @escaping @Sendable (URLRequest?) -> Void) {
+                    newRequest request: URLRequest, completionHandler: @escaping @Sendable (URLRequest?) -> Void) {
         completionHandler(nil)
     }
 }
@@ -167,5 +173,77 @@ enum BoardAPI {
         case 409: throw BoardError.conflict
         default: throw BoardError.offline
         }
+    }
+}
+
+/// A copy passed around a group chat. The link contains exactly these rows. No
+/// upload, account, or service is needed. A new link cannot change an earlier copy.
+struct MonthlyCopy: Hashable {
+    struct Entry: Hashable {
+        let name: String
+        let tenthsKm: Int
+    }
+    let activity: DistanceActivity
+    let month: Int
+    var entries: [Entry]
+
+    static func currentMonth(now: Date = .now) -> Int {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = .gmt
+        return calendar.component(.year, from: now) * 100 + calendar.component(.month, from: now)
+    }
+
+    init(activity: DistanceActivity, month: Int = Self.currentMonth(), entries: [Entry] = []) {
+        self.activity = activity
+        self.month = month
+        self.entries = entries
+    }
+
+    init?(url: URL) {
+        guard let fragment = URLComponents(url: url, resolvingAgainstBaseURL: false)?.percentEncodedFragment,
+              fragment.utf8.count <= 8192 else { return nil }
+        var encoded = URLComponents()
+        encoded.percentEncodedQuery = fragment
+        guard let items = encoded.queryItems,
+              let mode = items.first(where: { $0.name == "mode" })?.value,
+              let activity = DistanceActivity(rawValue: mode),
+              let raw = items.first(where: { $0.name == "monthly" })?.value,
+              let month = Int(raw), (200001...299912).contains(month), (1...12).contains(month % 100)
+        else { return nil }
+        self.init(activity: activity, month: month)
+        for score in items where score.name == "score" {
+            guard let pair = score.value?.split(separator: ".", maxSplits: 1), pair.count == 2,
+                  let distance = Int(pair[0]), (0...1_000_000).contains(distance),
+                  Self.valid(String(pair[1])) else { return nil }
+            let name = String(pair[1])
+            guard !entries.contains(where: { $0.name.lowercased() == name.lowercased() }) else { return nil }
+            entries.append(Entry(name: name, tenthsKm: distance))
+        }
+        guard !entries.isEmpty else { return nil }
+    }
+
+    static func valid(_ name: String) -> Bool {
+        !name.isEmpty && name.utf16.count <= 24 && name == name.trimmingCharacters(in: .whitespacesAndNewlines)
+            && !name.unicodeScalars.contains { CharacterSet.controlCharacters.contains($0) }
+    }
+
+    func adding(name: String, score: Int) -> Self {
+        var copy = self
+        copy.entries.removeAll { $0.name.lowercased() == name.lowercased() }
+        copy.entries.append(Entry(name: name, tenthsKm: score))
+        copy.entries.sort { $0.tenthsKm > $1.tenthsKm }
+        return copy
+    }
+
+    func url(base: URL) -> URL? {
+        var items = URLComponents()
+        items.queryItems = [URLQueryItem(name: "monthly", value: String(month)),
+                            URLQueryItem(name: "mode", value: activity.rawValue)] +
+            entries.map { URLQueryItem(name: "score", value: "\($0.tenthsKm).\($0.name)") }
+        guard let fragment = items.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B"),
+              fragment.utf8.count <= 8192 else { return nil }
+        var result = URLComponents(url: base, resolvingAgainstBaseURL: false)
+        result?.percentEncodedFragment = fragment
+        return result?.url
     }
 }

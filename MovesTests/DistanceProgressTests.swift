@@ -35,4 +35,21 @@ final class DistanceProgressTests: XCTestCase {
         XCTAssertEqual(card(lap * 2 + lap / 2).laps, 2)
         XCTAssertEqual(card(lap * 2 + lap / 2).progress, 0.5)
     }
+
+    func testForwardedCopiesAndInvitationsCarryOnlyIntendedAccess() throws {
+        let base = URL(string: "https://example.org/")!
+        let initial = MonthlyCopy(activity: .walking, month: 202612)
+        let one = initial.adding(name: "A+B & Zoë", score: 182)
+        let updated = one.adding(name: "Sam", score: 201).adding(name: "sam", score: 29)
+        let url = try XCTUnwrap(updated.url(base: base))
+        XCTAssertEqual(MonthlyCopy(url: url), updated)
+        XCTAssertEqual(one.entries.count, 1)
+        XCTAssertEqual(updated.entries.map(\.tenthsKm), [182, 29])
+        XCTAssertNil(url.query)
+        XCTAssertNil(MonthlyCopy(url: URL(string: "https://example.org/#monthly=202612&mode=Walking&score=-35.A")!))
+        let board = BoardLink(id: UUID(), invite: UUID())
+        XCTAssertFalse(board.url(base: base, inviting: false).absoluteString.contains("invite"))
+        XCTAssertTrue(board.url(base: base, inviting: true).absoluteString.contains("invite"))
+        XCTAssertNil(DistanceRequest(url: URL(string: "moves://distance/create")!))
+    }
 }

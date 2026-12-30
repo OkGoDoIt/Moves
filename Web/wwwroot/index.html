@@ -49,26 +49,26 @@
     </div>
     <ol></ol>
     <p id="empty">No scores yet this month.</p>
-    <div class="base"><small>Resets on the 1st at midnight UTC</small><button id="refresh">Refresh</button></div>
+    <div class="base"><small id="reset">Resets on the 1st at midnight UTC</small><button id="refresh">Refresh</button></div>
   </div>
   <div class="panel">
     <div id="invited" hidden>
       <h2 id="call"></h2>
-      <p>Anyone with the link can see and forward your nickname and monthly total.</p>
+      <p id="explanation">Anyone with the link can see and forward your nickname and monthly total.</p>
       <a id="open" class="primary">Open in Moves</a>
       <details>
         <summary>Enter distance here</summary>
         <form id="entry">
           <label>Nickname<input name="nickname" autocomplete="off" maxlength="24" required></label>
           <label>Monthly total (<span id="entryUnit"></span>)<input name="distance" type="number" min="0" max="100000" step="0.1" inputmode="decimal" required></label>
-          <p>Update or remove your score in this browser. Clearing site data loses access. Updates are manual.</p>
+          <p id="editHelp">Update or remove your score in this browser. Clearing site data loses access. Updates are manual.</p>
           <button class="primary" id="post">Post my distance</button>
         </form>
       </details>
       <button class="danger" id="remove" hidden>Remove my score</button>
     </div>
-    <button class="share">Share standings</button>
-    <p>Anyone with this link can view the board. Only invitees can join.</p>
+    <button class="share" id="forward">Share standings</button>
+    <p id="access">Anyone with this link can view the board. Only invitees can join.</p>
   </div>
 </section>
 <section id="failure" hidden><h1>Link unavailable</h1><p id="reason"></p><a href="./">Make a card</a></section>

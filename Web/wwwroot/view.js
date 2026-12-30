@@ -6,6 +6,9 @@ const uuid = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i
 const board = params.get('board')
 const invite = params.get('invite')
 const key = 'moves-board-' + board
+const copy = params.has('monthly')
+const today = new Date()
+const thisMonth = today.getUTCFullYear()*100 + today.getUTCMonth()+1
 const globe = new Image()
 globe.src = './earth.jpg'
 let unit = params.get('unit') === 'mi' ? 'mi' : 'km'
@@ -36,7 +39,13 @@ function chooseUnits(value) {
     if (was !== unit && field.value) field.value = (+field.value * (unit === 'mi' ? 1/1.609344 : 1.609344)).toFixed(1)
     $('.unit').textContent = unit
   }
-  if (data) showBoard()
+  if (data) {
+    const field = $('#entry').elements.distance
+    const was = $('#entryUnit').textContent
+    if (was !== unit && field.value) field.value = (+field.value * (unit === 'mi' ? 1/1.609344 : 1.609344)).toFixed(1)
+    $('#entryUnit').textContent = unit
+    showBoard()
+  }
   if (!$('#card').hidden) paint()
 }
 for (const u of ['mi', 'km']) $('#' + u).onclick = () => chooseUnits(u)
@@ -68,13 +77,14 @@ function paint() {
     progress === 0 ? (laps === 1 ? '1 lap around Earth' : laps + ' laps around Earth') : 'of lap ' + (laps + 1) + ' around Earth'
   const years = Number(start) ? (start === end ? start : start + ' – ' + end) : 'All time'
   const caption = laps ? laps + (laps === 1 ? ' lap' : ' laps') + ' complete' : 'To the first lap'
-  const digits = total >= 10000 ? 0 : 1
-  const left = distance(total, digits), right = laps ? distance(laps*lap,0) : distance(lap-total,lap-total < 10000 ? 1 : 0)
-  const footer = laps ? 'In ' + caption.replace(' complete','') : caption
+  const digits = total >= 10000 && total%10 === 0 && unit === 'km' ? 0 : 1
+  const remaining = lap - total % lap
+  const left = distance(total, digits), right = distance(remaining,remaining >= 10000 && remaining%10 === 0 && unit === 'km' ? 0 : 1)
+  const footer = laps ? 'To lap ' + (laps + 1) : caption
   const description = activity + ' · ' + years + '. ' + left + ', ' + percent + ' ' + line + '. ' +
     (laps ? caption + '.' : right + ' to the first lap.')
   canvas.setAttribute('aria-label',description)
-  $('#detail').textContent = description
+  $('#detail').textContent = 'One lap along the equator is ' + distance(lap,0) + '.'
   ctx.save()
   ctx.scale(3,3)
   const sky = ctx.createRadialGradient(180,125,15,200,145,303)
@@ -187,6 +197,7 @@ function showBoard() {
   $('#board').hidden = false
   const mine = rows.find(r=>r.mine)
   $('#remove').hidden = !mine
+  if (copy) return
   $('#call').textContent = mine ? 'Your distance' : 'Join this month'
   $('#post').textContent = mine ? 'Update my distance' : 'Post my distance'
 }
@@ -238,14 +249,69 @@ async function request(action, extra = {}) {
 $('#entry').onsubmit = event => {
   event.preventDefault()
   const f = event.target.elements
-  request('post',{name:f.nickname.value.trim(),month:data.month,activity:data.activity,
-    tenthsKm:Math.round(+f.distance.value * ($('#entryUnit').textContent === 'mi' ? 16.09344 : 10))})
+  const name = f.nickname.value.trim().normalize()
+  const tenthsKm = Math.round(+f.distance.value * ($('#entryUnit').textContent === 'mi' ? 16.09344 : 10))
+  if (copy) return addToCopy(name,tenthsKm)
+  request('post',{name,month:data.month,activity:data.activity,tenthsKm})
 }
 $('#refresh').onclick = () => request('view')
 $('#remove').onclick = () => request('remove')
 
+// A static monthly board is a snapshot. Creating a new copy never posts a score.
+function validEntry(name,n) {
+  return name && name === name.trim() && name.length <= 24 && !/[\p{Cc}\p{Cf}]/u.test(name) &&
+    Number.isInteger(n) && n >= 0 && n <= 1000000
+}
+function showCopy() {
+  const activity = params.get('mode'), month = Number(params.get('monthly'))
+  const rows = []
+  for (const score of params.getAll('score')) {
+    const i = score.indexOf('.'), name = score.slice(i+1), tenthsKm = Number(score.slice(0,i))
+    if (i <= 0 || !validEntry(name,tenthsKm) || rows.some(r=>r.name.toLowerCase()===name.toLowerCase()))
+      return fail('Ask the sender for the full link.')
+    rows.push({name,tenthsKm})
+  }
+  if (!activities.includes(activity) || !Number.isInteger(month) || month<200001 || month>299912 ||
+      month%100<1 || month%100>12 || !rows.length) return fail('Ask the sender for the full link.')
+  data = {activity,month,rows:rows.sort((a,b)=>b.tenthsKm-a.tenthsKm),canPost:month===thisMonth}
+  showBoard()
+  resetForm()
+  $('#call').textContent = 'Compare with friends'
+  $('#refresh').hidden = true
+  $('#reset').textContent = 'Monthly snapshot · New scores make a new copy'
+  $('#explanation').textContent = 'Add your total and send the updated link back to your friends.'
+  $('#editHelp').textContent = 'Use the same nickname to replace a score in this copy.'
+  $('#access').textContent = 'Anyone with the link can see the names and totals and forward a copy.'
+  $('#post').textContent = 'Preview updated board'
+  $('#open').href = 'moves://distance/' + location.hash
+}
+function addToCopy(name,tenthsKm) {
+  if (!validEntry(name,tenthsKm)) return toast('Check your nickname and distance.')
+  const rows = data.rows.filter(r=>r.name.toLowerCase()!==name.toLowerCase())
+  rows.push({name,tenthsKm})
+  rows.sort((a,b)=>b.tenthsKm-a.tenthsKm)
+  const next = new URLSearchParams({monthly:data.month,mode:data.activity})
+  for (const row of rows) next.append('score',row.tenthsKm+'.'+row.name)
+  const hash = next.toString().replaceAll('+','%20')
+  if (hash.length>8192) return toast('This group is too large for one link.')
+  history.pushState(null,'','#'+hash)
+  sharedURL = location.href
+  data.rows = rows
+  showBoard()
+  $('#open').href = 'moves://distance/' + location.hash
+  $('#post').textContent = 'Preview updated board'
+  $('details').open = false
+  $('#call').textContent = 'Your updated copy'
+  $('#explanation').textContent = 'Send the new link to share the updated standings.'
+  $('#forward').textContent = 'Share updated board'
+  $('#forward').classList.add('primary')
+  $('#forward').focus()
+  $('#forward').scrollIntoView({block:'nearest'})
+}
+
 chooseUnits(unit)
-if (board && uuid.test(board) && (!invite || uuid.test(invite))) {
+if (copy && location.hash.length <= 8193) showCopy()
+else if (board && uuid.test(board) && (!invite || uuid.test(invite))) {
   sharedURL = location.href.split('#')[0] + '#board=' + board
   $('#open').href = 'moves://distance/' + board + (invite ? '?invite=' + invite : '')
   await request('view')
