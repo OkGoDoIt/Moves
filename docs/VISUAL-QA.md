@@ -205,4 +205,4 @@ Synthetic screenshots are in [2026-12-30-distance](qa/2026-12-30-distance/). On 
 
 In Chromium and WebKit I checked the browser form and leaderboard at widths 320, 390, 820, and 1360, changed units, typed nicknames, and previewed totals. I checked copying and downloading in Chromium. Playwright saw only generic viewer requests for static shares. For the local database service I exercised posting and removing from two browser engines and checked isolation with the API test.
 
-Dark mode initially put white type on a light green button. The primary action now stays dark teal. The iPhone tests used a hardware keyboard. Landscape, a software keyboard covering the form, a physical phone, and a real messaging recipient were not verified.
+Dark mode initially put white type on a light green button. The primary action now stays dark teal. On the iPhone 17e, I rotated to landscape, scrolled down the portrait-format card, opened Compare with friends, rotated back, and typed a nickname. The simulator used a hardware keyboard. A software keyboard covering the form, a physical phone, and a real messaging recipient were not verified.
