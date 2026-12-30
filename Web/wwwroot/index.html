@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="robots" content="noindex,nofollow,noarchive">
+  <meta name="referrer" content="no-referrer">
+  <title>Moves · Around Earth</title>
+  <meta name="description" content="See a distance around Earth or compare this month’s miles with friends.">
+  <link rel="stylesheet" href="./style.css">
+  <script type="module" src="./view.js"></script>
+</head>
+<body>
+<header><a class="brand" href="./"><span>M</span> Moves</a>
+<div class="units" aria-label="Distance units" role="group">
+<button id="km" aria-pressed="true">km</button><button id="mi" aria-pressed="false">mi</button></div></header>
+<main>
+<noscript>Turn on JavaScript to see the card or standings.</noscript>
+<section id="card" hidden>
+  <canvas width="1200" height="1500" role="img"></canvas>
+  <div class="panel">
+    <h1>Around Earth</h1>
+    <p id="detail"></p>
+    <div class="actions">
+      <button class="primary share">Share link</button>
+      <button id="save">Save image</button>
+    </div>
+    <a class="minor" href="./">Make your own card</a>
+  </div>
+</section>
+<section id="make" hidden>
+  <div class="cover"><img src="./earth.jpg" alt=""></div>
+  <form id="maker" class="panel">
+    <h1>Around Earth</h1>
+    <p>See how far you’ve gone in laps around the equator.</p>
+    <label>Activity<select name="activity"><option>Walking</option><option>Running</option><option>Cycling</option></select></label>
+    <label>Total distance (<span class="unit">km</span>)<input name="total" type="number" inputmode="decimal" min="0.1" max="10000000" step="0.1" required></label>
+    <label>Starting year <small>Optional</small><input name="start" type="number" min="1800" inputmode="numeric"></label>
+    <button class="primary">Preview card</button>
+    <p>A copy stays in the link. Share only what you’d like others to see.</p>
+  </form>
+</section>
+<section id="board" hidden>
+  <div class="sheet">
+    <div class="banner">
+      <p id="period"></p>
+      <h1 id="title"></h1>
+      <div id="summary"></div>
+    </div>
+    <ol></ol>
+    <p id="empty">No scores yet this month.</p>
+    <div class="base"><small>Resets on the 1st at midnight UTC</small><button id="refresh">Refresh</button></div>
+  </div>
+  <div class="panel">
+    <div id="invited" hidden>
+      <h2 id="call"></h2>
+      <p>Anyone with the link can see and forward your nickname and monthly total.</p>
+      <a id="open" class="primary">Open in Moves</a>
+      <details>
+        <summary>Enter distance here</summary>
+        <form id="entry">
+          <label>Nickname<input name="nickname" autocomplete="off" maxlength="24" required></label>
+          <label>Monthly total (<span id="entryUnit"></span>)<input name="distance" type="number" min="0" max="100000" step="0.1" inputmode="decimal" required></label>
+          <p>Update or remove your score in this browser. Clearing site data loses access. Updates are manual.</p>
+          <button class="primary" id="post">Post my distance</button>
+        </form>
+      </details>
+      <button class="danger" id="remove" hidden>Remove my score</button>
+    </div>
+    <button class="share">Share standings</button>
+    <p>Anyone with this link can view the board. Only invitees can join.</p>
+  </div>
+</section>
+<section id="failure" hidden><h1>Link unavailable</h1><p id="reason"></p><a href="./">Make a card</a></section>
+<p id="message" role="status"></p>
+</main>
+</body></html>

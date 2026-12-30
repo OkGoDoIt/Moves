@@ -34,3 +34,7 @@ fastlane/test_output
 MovesTests/Fixtures/moves-all-days.*
 MovesTests/Fixtures/GoogleTimeline/.run-live
 import-staging/
+
+# .NET sharing service
+Web/bin/
+Web/obj/

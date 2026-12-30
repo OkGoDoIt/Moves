@@ -1,0 +1,264 @@
+const $ = selector => document.querySelector(selector)
+const params = new URLSearchParams(location.hash.slice(1))
+const activities = ['Walking', 'Running', 'Cycling']
+const currentYear = new Date().getFullYear()
+const uuid = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i
+const board = params.get('board')
+const invite = params.get('invite')
+const key = 'moves-board-' + board
+const globe = new Image()
+globe.src = './earth.jpg'
+let unit = params.get('unit') === 'mi' ? 'mi' : 'km'
+let sharedURL = location.href
+let data, timeout
+
+function toast(text) {
+  $('#message').textContent = text
+  clearTimeout(timeout)
+  timeout = setTimeout(() => $('#message').textContent = '', 5200)
+}
+function fail(text) {
+  for (const section of document.querySelectorAll('section')) section.hidden = true
+  $('#reason').textContent = text
+  $('#failure').hidden = false
+}
+function distance(tenths, digits = 1) {
+  return (tenths / (unit === 'mi' ? 16.09344 : 10)).toLocaleString('en-US', {
+    minimumFractionDigits: digits, maximumFractionDigits: digits
+  }) + ' ' + unit
+}
+function chooseUnits(value) {
+  unit = value
+  for (const u of ['mi', 'km']) $('#' + u).setAttribute('aria-pressed', unit === u)
+  if (!$('#make').hidden) {
+    const field = $('#maker').elements.total
+    const was = $('.unit').textContent
+    if (was !== unit && field.value) field.value = (+field.value * (unit === 'mi' ? 1/1.609344 : 1.609344)).toFixed(1)
+    $('.unit').textContent = unit
+  }
+  if (data) showBoard()
+  if (!$('#card').hidden) paint()
+}
+for (const u of ['mi', 'km']) $('#' + u).onclick = () => chooseUnits(u)
+
+for (const button of document.querySelectorAll('.share')) button.onclick = async () => {
+  try {
+    if (navigator.share) await navigator.share({title:document.title, url:sharedURL})
+    else {
+      await navigator.clipboard.writeText(sharedURL)
+      toast('Link copied')
+    }
+  } catch (error) {
+    if (error.name !== 'AbortError') prompt('Copy this link', sharedURL)
+  }
+}
+
+// Draw the preview and the saved PNG from the same pixels. The year range and
+// distance in tenths of a kilometer are the only personal fields in the fragment.
+const [activity, raw, start, end] = (params.get('card') ?? '').split('.')
+const total = Number(raw)
+function paint() {
+  const canvas = $('canvas'), ctx = canvas.getContext('2d')
+  const tau = Math.PI * 2, top = -Math.PI / 2
+  const lap = 400750 // 40,075.017 km, at the card's 100 m precision
+  const laps = Math.floor(total / lap), progress = (total % lap) / lap
+  const percent = progress === 0 && laps ? '100%' : progress > 0 && progress < .0005 ? '<0.1%' :
+    Math.min(99.9,progress*100).toFixed(1) + '%'
+  const line = laps === 0 ? 'of the way around Earth' :
+    progress === 0 ? (laps === 1 ? '1 lap around Earth' : laps + ' laps around Earth') : 'of lap ' + (laps + 1) + ' around Earth'
+  const years = Number(start) ? (start === end ? start : start + ' – ' + end) : 'All time'
+  const caption = laps ? laps + (laps === 1 ? ' lap' : ' laps') + ' complete' : 'To the first lap'
+  const digits = total >= 10000 ? 0 : 1
+  const left = distance(total, digits), right = laps ? distance(laps*lap,0) : distance(lap-total,lap-total < 10000 ? 1 : 0)
+  const footer = laps ? 'In ' + caption.replace(' complete','') : caption
+  const description = activity + ' · ' + years + '. ' + left + ', ' + percent + ' ' + line + '. ' +
+    (laps ? caption + '.' : right + ' to the first lap.')
+  canvas.setAttribute('aria-label',description)
+  $('#detail').textContent = description
+  ctx.save()
+  ctx.scale(3,3)
+  const sky = ctx.createRadialGradient(180,125,15,200,145,303)
+  sky.addColorStop(0,'#155175')
+  sky.addColorStop(1,'#071327')
+  ctx.fillStyle = sky
+  ctx.fillRect(0,0,400,500)
+  for (let i=1;i<=64;i++) {
+    ctx.fillStyle = 'rgba(223,245,255,' + (.12 + i%5*.07) + ')'
+    ctx.beginPath()
+    ctx.arc((i*137.7)%400,52+(i*i*17.9)%250,.45+i%3*.17,0,tau)
+    ctx.fill()
+  }
+  function text(content,x,y,size,weight=650,color='#fff',align='center',max=360) {
+    ctx.font = weight + ' ' + size + 'px ui-rounded, "SF Pro Rounded", system-ui, sans-serif'
+    ctx.textAlign = align
+    ctx.fillStyle = color
+    ctx.fillText(content,x,y,max)
+  }
+  const mint='#94ffd1', gray='#c0cede'
+  text('Moves',25,39,20,780,'#fff','left')
+  text(activity,375,38,16,650,mint,'right')
+  ctx.save()
+  ctx.translate(200,180)
+  ctx.lineCap = 'round'
+  for (let i=0;i<60;i++) {
+    ctx.rotate(tau/60)
+    ctx.strokeStyle = i%5 ? '#7097a980' : '#a6cddd'
+    ctx.lineWidth = i%5 ? 1 : 1.5
+    ctx.beginPath()
+    ctx.moveTo(0,-120)
+    ctx.lineTo(0,i%5 ? -122 : -125)
+    ctx.stroke()
+  }
+  ctx.beginPath()
+  ctx.arc(0,0,110,0,tau)
+  ctx.strokeStyle = '#ffffff2e'
+  ctx.lineWidth = 7
+  ctx.stroke()
+  if (total) {
+    const angle=top+(progress||1)*tau
+    ctx.beginPath()
+    ctx.arc(0,0,110,top,angle)
+    ctx.strokeStyle = mint
+    ctx.stroke()
+    ctx.beginPath()
+    ctx.arc(110*Math.cos(angle),110*Math.sin(angle),6,0,tau)
+    ctx.fillStyle = '#fff'
+    ctx.shadowColor = mint
+    ctx.shadowBlur = 19
+    ctx.fill()
+  }
+  ctx.beginPath()
+  ctx.arc(0,0,94,0,tau)
+  ctx.clip()
+  ctx.drawImage(globe,-94,-94,188,188)
+  ctx.restore()
+  text(percent,200,360,54,820,mint)
+  text(line,200,389,18)
+  ctx.fillStyle = '#ffffff2e'
+  ctx.fillRect(24,412,352,1)
+  text(left,24,450,22,740,'#fff','left',170)
+  text(years,24,475,15,520,gray,'left')
+  text(right,376,450,22,740,'#fff','right',170)
+  text(footer,376,475,15,520,gray,'right')
+  ctx.restore()
+  const link = new URL(location.href)
+  link.hash = 'card=' + [activity,raw,start,end].join('.') + '&unit=' + unit
+  sharedURL = link.href
+}
+$('#save').onclick = () => {
+  const anchor = document.createElement('a')
+  anchor.download = 'Moves-' + activity + '.png'
+  anchor.href = $('canvas').toDataURL()
+  anchor.click()
+}
+$('#maker').onsubmit = event => {
+  event.preventDefault()
+  const f = event.target.elements
+  const amount = Math.round(Number(f.total.value) * (unit === 'mi' ? 16.09344 : 10))
+  location.hash = 'card=' + [f.activity.value,amount,f.start.value||0,currentYear].join('.') + '&unit=' + unit
+}
+addEventListener('hashchange', () => location.reload())
+
+function node(tag, content, cls) {
+  const el = document.createElement(tag)
+  el.textContent = content
+  if (cls) el.className = cls
+  return el
+}
+function showBoard() {
+  const {activity, month, rows, canPost} = data
+  document.title = 'Moves · ' + activity + ' leaderboard'
+  $('#period').textContent = new Date(Math.floor(month/100),month%100-1,1).toLocaleString('en-US',{month:'long',year:'numeric'})
+  $('#title').textContent = activity + ' leaderboard'
+  $('#summary').textContent = distance(rows.reduce((sum,r)=>sum+r.tenthsKm,0)) + ' together'
+  $('ol').replaceChildren()
+  let rank = 0
+  rows.forEach((row,i) => {
+    if (rows[i-1]?.tenthsKm !== row.tenthsKm) rank = i+1
+    const item = node('li','',row.mine?'mine':'')
+    if (rank === 1) item.classList.add('top')
+    const label = node('span',row.name,'name')
+    if (row.mine) label.append(node('small','You'))
+    item.append(node('span',rank,'rank'),node('span',Array.from(row.name)[0].toUpperCase(),'face'),label,node('b',distance(row.tenthsKm)))
+    $('ol').append(item)
+  })
+  $('#empty').hidden = !!rows.length
+  $('#invited').hidden = !canPost
+  $('#board').hidden = false
+  const mine = rows.find(r=>r.mine)
+  $('#remove').hidden = !mine
+  $('#call').textContent = mine ? 'Your distance' : 'Join this month'
+  $('#post').textContent = mine ? 'Update my distance' : 'Post my distance'
+}
+function resetForm() {
+  const form = $('#entry').elements
+  const mine = data.rows.find(r => r.mine)
+  $('#entryUnit').textContent = unit
+  form.nickname.value = mine?.name ?? ''
+  form.distance.value = mine ? (mine.tenthsKm / (unit === 'mi' ? 16.09344 : 10)).toFixed(1) : ''
+}
+let busy = false
+async function request(action, extra = {}) {
+  if (busy) return
+  busy = true
+  try {
+    const headers = {'Content-Type':'application/json'}
+    let token
+    try {
+      token = localStorage.getItem(key)
+      if (action === 'post' && !token) {
+        token = crypto.randomUUID()
+        localStorage.setItem(key, token)
+      }
+    } catch {
+      if (action !== 'view') return toast('Allow site storage to manage your score here.')
+    }
+    if (token) headers.Authorization = 'Bearer ' + token
+    const response = await fetch('./api/boards/' + action, {
+      method:'POST', headers, body:JSON.stringify({board,invite,...extra}), credentials:'omit',redirect:'error'
+    })
+    if (response.status === 404) return fail('This leaderboard has closed or expired.')
+    if (response.status === 409) return toast('Refresh the month or try a different nickname.')
+    if (response.status === 400) return toast('Use a nickname of up to 24 letters or numbers.')
+    if (!response.ok) throw Error()
+    const prev = data
+    data = await response.json()
+    showBoard()
+    if (!prev || prev.month !== data.month || action !== 'view') resetForm()
+    if (action !== 'view') $('details').open = false
+    if (action === 'remove') toast('Score removed')
+    if (action === 'post') toast('Distance shared')
+  } catch {
+    if (data) toast('Couldn’t reach Moves. Try again.')
+    else fail('Check your connection and reload to try again.')
+  } finally {
+    busy = false
+  }
+}
+$('#entry').onsubmit = event => {
+  event.preventDefault()
+  const f = event.target.elements
+  request('post',{name:f.nickname.value.trim(),month:data.month,activity:data.activity,
+    tenthsKm:Math.round(+f.distance.value * ($('#entryUnit').textContent === 'mi' ? 16.09344 : 10))})
+}
+$('#refresh').onclick = () => request('view')
+$('#remove').onclick = () => request('remove')
+
+chooseUnits(unit)
+if (board && uuid.test(board) && (!invite || uuid.test(invite))) {
+  sharedURL = location.href.split('#')[0] + '#board=' + board
+  $('#open').href = 'moves://distance/' + board + (invite ? '?invite=' + invite : '')
+  await request('view')
+} else if (activities.includes(activity) && /^\d{1,9}$/.test(raw) &&
+  /^(0|\d{4})$/.test(start) && /^\d{4}$/.test(end) && +start <= +end && +end <= currentYear+1) {
+  try {
+    await globe.decode()
+    $('#card').hidden = false
+    paint()
+  } catch { fail('Reload to try again.') }
+} else if (location.hash) fail('Ask the sender for the full link.')
+else {
+  $('#maker').elements.start.max = currentYear
+  $('#make').hidden = false
+  chooseUnits(unit)
+}
