@@ -198,3 +198,11 @@ stops are named after their day:
 
 Not inspected: other phone sizes, iPad, larger text, and dark appearance; nothing in those
 layouts changed. Evidence is under `docs/qa/2026-12-22-landscape-pager/`.
+
+## December 30 · Around Earth and friends · build 124
+
+Synthetic screenshots are in [2026-12-30-distance](qa/2026-12-30-distance/). On an iPhone 18 Pro simulator I compared Insights before and after, selected Running, opened the image and link share sheets, and created and removed a score on a local server. On the iPhone 17e I changed units, tried dark appearance and accessibility Large, switched to Cycling, and typed a nickname for a monthly copy. On an iPad Air 11-inch simulator the app ran in iPhone compatibility mode. I opened links with tied scores and added a fourth person without posting.
+
+In Chromium and WebKit I checked the browser form and leaderboard at widths 320, 390, 820, and 1360, changed units, typed nicknames, and previewed totals. I checked copying and downloading in Chromium. Playwright saw only generic viewer requests for static shares. For the local database service I exercised posting and removing from two browser engines and checked isolation with the API test.
+
+Dark mode initially put white type on a light green button. The primary action now stays dark teal. The iPhone tests used a hardware keyboard. Landscape, a software keyboard covering the form, a physical phone, and a real messaging recipient were not verified.

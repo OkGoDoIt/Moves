@@ -9,6 +9,9 @@ const key = 'moves-board-' + board
 const copy = params.has('monthly')
 const today = new Date()
 const thisMonth = today.getUTCFullYear()*100 + today.getUTCMonth()+1
+// Avoid sending a desktop or Android browser to an unavailable iOS URL scheme.
+$('#open').hidden = !(/iP(hone|ad|od)/.test(navigator.userAgent) ||
+  (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1))
 const globe = new Image()
 globe.src = './earth.jpg'
 let unit = params.get('unit') === 'mi' ? 'mi' : 'km'
@@ -161,10 +164,35 @@ $('#save').onclick = () => {
   anchor.href = $('canvas').toDataURL()
   anchor.click()
 }
+function changeMode(group) {
+  $('#solo').setAttribute('aria-pressed', !group)
+  $('#friends').setAttribute('aria-pressed', group)
+  $('#makerTitle').textContent = group ? 'Monthly leaderboard' : 'Around Earth'
+  $('#makerHint').textContent = group ? 'Start a board and send it to friends to add their distances.' :
+    'See how far you’ve gone in laps around the equator.'
+  $('#alias').hidden = !group
+  $('#yearLabel').hidden = group
+  $('#distanceLabel').textContent = group ? 'This month’s distance' : 'Total distance'
+  const f = $('#maker').elements
+  f.alias.disabled = !group
+  f.start.disabled = group
+  f.total.max = group ? 100000 : 10000000
+  f.total.value = ''
+  $('#preview').textContent = group ? 'Preview leaderboard' : 'Preview card'
+}
+$('#solo').onclick = () => changeMode(false)
+$('#friends').onclick = () => changeMode(true)
 $('#maker').onsubmit = event => {
   event.preventDefault()
   const f = event.target.elements
   const amount = Math.round(Number(f.total.value) * (unit === 'mi' ? 16.09344 : 10))
+  if (!f.alias.disabled) {
+    const name = f.alias.value.trim().normalize()
+    if (!validEntry(name,amount)) return toast('Check your nickname and distance.')
+    location.hash = new URLSearchParams({monthly:thisMonth,mode:f.activity.value,
+      score:amount+'.'+name}).toString().replaceAll('+','%20')
+    return
+  }
   location.hash = 'card=' + [f.activity.value,amount,f.start.value||0,currentYear].join('.') + '&unit=' + unit
 }
 addEventListener('hashchange', () => location.reload())
@@ -277,8 +305,10 @@ function showCopy() {
   showBoard()
   resetForm()
   $('#call').textContent = 'Compare with friends'
+  if (month !== thisMonth) $('#reset').textContent = 'This month has ended'
   $('#refresh').hidden = true
-  $('#reset').textContent = 'Monthly snapshot · New scores make a new copy'
+  $('#forward').classList.add('primary')
+  if (month === thisMonth) $('#reset').textContent = 'Monthly snapshot · New scores make a new copy'
   $('#explanation').textContent = 'Add your total and send the updated link back to your friends.'
   $('#editHelp').textContent = 'Use the same nickname to replace a score in this copy.'
   $('#access').textContent = 'Anyone with the link can see the names and totals and forward a copy.'
@@ -304,7 +334,6 @@ function addToCopy(name,tenthsKm) {
   $('#call').textContent = 'Your updated copy'
   $('#explanation').textContent = 'Send the new link to share the updated standings.'
   $('#forward').textContent = 'Share updated board'
-  $('#forward').classList.add('primary')
   $('#forward').focus()
   $('#forward').scrollIntoView({block:'nearest'})
 }

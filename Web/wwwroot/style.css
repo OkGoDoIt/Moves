@@ -65,3 +65,10 @@ b{font-variant-numeric:tabular-nums;white-space:nowrap}
 }
 @media(max-width:375px){.actions{flex-wrap:wrap}.actions>*{padding:11px;font-size:.92rem}li{font-size:.91rem;gap:6px}.face{display:none}}
 @media(prefers-reduced-motion:no-preference){canvas,.sheet{animation:appear .32s ease-out}@keyframes appear{from{opacity:.4;transform:translateY(6px)}}}
+
+.choice button{width:50%;min-height:44px}
+.choice{gap:2px}
+
+#forward.primary{grid-row:1}
+#board .panel:has(#forward.primary) #access{grid-row:2}
+#board .panel:has(#forward.primary) #invited{padding-top:18px;border-top:1px solid #c1d2d8}
