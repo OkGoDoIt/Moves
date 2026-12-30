@@ -222,6 +222,10 @@
 		F7000001307000010000000B /* PlacesIndexTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F7000001307000010000000A /* PlacesIndexTests.swift */; };
 		F7000001307000010000000D /* PlaceDisplayName.swift in Sources */ = {isa = PBXBuildFile; fileRef = F7000001307000010000000C /* PlaceDisplayName.swift */; };
 		F7000001307000010000000F /* PlaceConfirmSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = F7000001307000010000000E /* PlaceConfirmSheet.swift */; };
+		DE2320261230BBCC00000001 /* DistanceProgress.swift in Sources */ = {isa = PBXBuildFile; fileRef = DE2320261230BBCC00000000 /* DistanceProgress.swift */; };
+		DE2320261230BBCC00000003 /* DistanceView.swift in Sources */ = {isa = PBXBuildFile; fileRef = DE2320261230BBCC00000002 /* DistanceView.swift */; };
+		DE2320261230BBCC00000005 /* DistanceBoards.swift in Sources */ = {isa = PBXBuildFile; fileRef = DE2320261230BBCC00000004 /* DistanceBoards.swift */; };
+		DE2320261230BBCC00000007 /* DistanceBoardView.swift in Sources */ = {isa = PBXBuildFile; fileRef = DE2320261230BBCC00000006 /* DistanceBoardView.swift */; };
 		F80000013080000100000001 /* InsightsTabView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F80000013080000100000000 /* InsightsTabView.swift */; };
 		F80000013080000200000001 /* WorldCityIndex.swift in Sources */ = {isa = PBXBuildFile; fileRef = F80000013080000200000000 /* WorldCityIndex.swift */; };
 		F80000013080000200000003 /* InsightsGeography.swift in Sources */ = {isa = PBXBuildFile; fileRef = F80000013080000200000002 /* InsightsGeography.swift */; };
@@ -234,6 +238,7 @@
 		F80000013080000100000005 /* InsightsConnectionsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F80000013080000100000004 /* InsightsConnectionsView.swift */; };
 		F80000013080000100000007 /* MovesSearchView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F80000013080000100000006 /* MovesSearchView.swift */; };
 		F80000013080000100000009 /* SearchQueryParser.swift in Sources */ = {isa = PBXBuildFile; fileRef = F80000013080000100000008 /* SearchQueryParser.swift */; };
+		DE2320261230BBCC00000009 /* DistanceProgressTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = DE2320261230BBCC00000008 /* DistanceProgressTests.swift */; };
 		F8000001308000010000000B /* InsightsSnapshotTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F8000001308000010000000A /* InsightsSnapshotTests.swift */; };
 		F8000001308000010000000D /* SearchQueryParserTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F8000001308000010000000C /* SearchQueryParserTests.swift */; };
 		F90000013090000100000001 /* TripListView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F90000013090000100000000 /* TripListView.swift */; };
@@ -634,6 +639,10 @@
 		F7000001307000010000000A /* PlacesIndexTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlacesIndexTests.swift; sourceTree = "<group>"; };
 		F7000001307000010000000C /* PlaceDisplayName.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlaceDisplayName.swift; sourceTree = "<group>"; };
 		F7000001307000010000000E /* PlaceConfirmSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlaceConfirmSheet.swift; sourceTree = "<group>"; };
+		DE2320261230BBCC00000000 /* DistanceProgress.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DistanceProgress.swift; sourceTree = "<group>"; };
+		DE2320261230BBCC00000002 /* DistanceView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DistanceView.swift; sourceTree = "<group>"; };
+		DE2320261230BBCC00000004 /* DistanceBoards.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DistanceBoards.swift; sourceTree = "<group>"; };
+		DE2320261230BBCC00000006 /* DistanceBoardView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DistanceBoardView.swift; sourceTree = "<group>"; };
 		F80000013080000100000000 /* InsightsTabView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InsightsTabView.swift; sourceTree = "<group>"; };
 		F80000013080000200000000 /* WorldCityIndex.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorldCityIndex.swift; sourceTree = "<group>"; };
 		F80000013080000200000002 /* InsightsGeography.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InsightsGeography.swift; sourceTree = "<group>"; };
@@ -646,6 +655,7 @@
 		F80000013080000100000004 /* InsightsConnectionsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InsightsConnectionsView.swift; sourceTree = "<group>"; };
 		F80000013080000100000006 /* MovesSearchView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MovesSearchView.swift; sourceTree = "<group>"; };
 		F80000013080000100000008 /* SearchQueryParser.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SearchQueryParser.swift; sourceTree = "<group>"; };
+		DE2320261230BBCC00000008 /* DistanceProgressTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DistanceProgressTests.swift; sourceTree = "<group>"; };
 		F8000001308000010000000A /* InsightsSnapshotTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InsightsSnapshotTests.swift; sourceTree = "<group>"; };
 		F8000001308000010000000C /* SearchQueryParserTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SearchQueryParserTests.swift; sourceTree = "<group>"; };
 		F90000013090000100000000 /* TripListView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TripListView.swift; sourceTree = "<group>"; };
@@ -1056,6 +1066,7 @@
 				A7C3E1000000000000000A05 /* MapCoverageRendererTests.swift */,
 				A7C3E1000000000000000B09 /* MapTileTests.swift */,
 				F7000001307000010000000A /* PlacesIndexTests.swift */,
+				DE2320261230BBCC00000008 /* DistanceProgressTests.swift */,
 				F8000001308000010000000A /* InsightsSnapshotTests.swift */,
 				F8000001308000020000000C /* InsightsGeographyTests.swift */,
 				F8000001308000010000000C /* SearchQueryParserTests.swift */,
@@ -1169,6 +1180,10 @@
 		F8000001308000010000001F /* InsightsTab */ = {
 			isa = PBXGroup;
 			children = (
+				DE2320261230BBCC00000000 /* DistanceProgress.swift */,
+				DE2320261230BBCC00000002 /* DistanceView.swift */,
+				DE2320261230BBCC00000004 /* DistanceBoards.swift */,
+				DE2320261230BBCC00000006 /* DistanceBoardView.swift */,
 				F80000013080000100000000 /* InsightsTabView.swift */,
 				F80000013080000200000002 /* InsightsGeography.swift */,
 				F80000013080000200000008 /* InsightsRegionView.swift */,
@@ -1750,6 +1765,10 @@
 				F7000001307000010000000D /* PlaceDisplayName.swift in Sources */,
 				F7000001307000010000000F /* PlaceConfirmSheet.swift in Sources */,
 				F70000013070000100000009 /* PlaceGeocodeBackfill.swift in Sources */,
+				DE2320261230BBCC00000001 /* DistanceProgress.swift in Sources */,
+				DE2320261230BBCC00000003 /* DistanceView.swift in Sources */,
+				DE2320261230BBCC00000005 /* DistanceBoards.swift in Sources */,
+				DE2320261230BBCC00000007 /* DistanceBoardView.swift in Sources */,
 				F80000013080000100000001 /* InsightsTabView.swift in Sources */,
 				F80000013080000200000001 /* WorldCityIndex.swift in Sources */,
 				F80000013080000200000003 /* InsightsGeography.swift in Sources */,
@@ -1913,6 +1932,7 @@
 				A7C3E1000000000000000A06 /* MapCoverageRendererTests.swift in Sources */,
 				A7C3E1000000000000000B0A /* MapTileTests.swift in Sources */,
 				F7000001307000010000000B /* PlacesIndexTests.swift in Sources */,
+				DE2320261230BBCC00000009 /* DistanceProgressTests.swift in Sources */,
 				F8000001308000010000000B /* InsightsSnapshotTests.swift in Sources */,
 				F8000001308000020000000D /* InsightsGeographyTests.swift in Sources */,
 				F8000001308000010000000D /* SearchQueryParserTests.swift in Sources */,

@@ -59,6 +59,8 @@ final class MovesRootController: ObservableObject {
     /// Insights is showing. Screenshot agents can also set `MOVES_OPEN_YEAR_REVIEW=<year>`.
     @Published var requestedYearReview: Int? = ProcessInfo.processInfo.environment["MOVES_OPEN_YEAR_REVIEW"].flatMap { Int($0) }
 
+    @Published var distanceRequest: DistanceRequest?
+
     /// Honors `MOVES_START_TAB` so agents can screenshot a destination without tapping.
     private static func initialTab() -> MovesTab {
         if let raw = ProcessInfo.processInfo.environment["MOVES_START_TAB"],
@@ -442,14 +444,14 @@ struct MovesRootView: View {
 
     private static let linkHosts: Set<String> = [
         "today", "at", "tracking", "place", "calendar-visit", "day", "map",
-        "places", "insights", "trips", "trip", "review", "settings", YearReviewDeepLink.host,
+        "places", "insights", "trips", "trip", "review", "settings", "distance", YearReviewDeepLink.host,
     ]
 
     private func handleDeepLink(_ url: URL) {
         guard url.scheme?.lowercased() == "moves",
               let host = url.host?.lowercased(), Self.linkHosts.contains(host) else { return }
         switch host {
-        case "tracking", "review", "settings", YearReviewDeepLink.host:
+        case "tracking", "review", "settings", "distance", YearReviewDeepLink.host:
             break
         default:
             dismissPresentedSheets()
@@ -502,6 +504,10 @@ struct MovesRootView: View {
             guard let tripID = TripDeepLink.tripID(from: url) else { return }
             controller.selectedTab = .insights
             controller.requestedTripID = tripID
+        case "distance":
+            guard let request = DistanceRequest(url: url) else { return }
+            controller.selectedTab = .insights
+            presentFromLink { controller.distanceRequest = request }
         case YearReviewDeepLink.host:
             let year = YearReviewDeepLink.year(from: url)
             controller.selectedTab = .insights

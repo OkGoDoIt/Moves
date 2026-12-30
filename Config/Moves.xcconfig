@@ -36,6 +36,11 @@ INFOPLIST_PREPROCESS = YES
 INFOPLIST_OTHER_PREPROCESSOR_FLAGS = -traditional
 INFOPLIST_PREPROCESSOR_DEFINITIONS = MOVES_ICLOUD_CONTAINER_KEY=$(MOVES_ICLOUD_CONTAINER_ID)
 
+// A static card viewer needs no API. Set MOVES_BOARD_HOST to the HTTPS service
+// host to enable shared leaderboards. The host is never taken from an invite.
+MOVES_CARD_HOST = okgodoit.github.io/Moves
+MOVES_BOARD_HOST =
+
 // Per-developer overrides. Absent by default; #include? does not warn when the
 // file is missing.
 #include? "Moves.local.xcconfig"

@@ -15,6 +15,7 @@ struct InsightsTabView: View {
     /// history in the background.
     @State private var needsReloadOnReturn = false
     @State private var path = NavigationPath()
+    @State private var distanceRequest: DistanceRequest?
     @State private var yearReviewPresentation: YearReviewPresentation?
     @State private var connectionsSnapshot: MovesStatisticsSnapshot?
     @State private var isScrolled = false
@@ -114,6 +115,7 @@ struct InsightsTabView: View {
         }
         .onAppear {
             reload()
+            openDistanceIfRequested()
             applyRequestedTrip()
             openTripsListIfRequested()
             openYearReviewIfRequested()
@@ -138,12 +140,23 @@ struct InsightsTabView: View {
         .onChange(of: rootController.requestedYearReview) { _, _ in
             openYearReviewIfRequested()
         }
+        .onChange(of: rootController.distanceRequest) { _, _ in openDistanceIfRequested() }
+        .sheet(item: $distanceRequest) { request in
+            DistanceView(store: store, initial: request.board)
+                .id(request.id)
+        }
         .sheet(item: $yearReviewPresentation) { presentation in
             YearReviewFlowView(year: presentation.year)
         }
         .task {
             await PlaceGeocodeBackfill.runForegroundTrickle(in: modelContext.container)
         }
+    }
+
+    private func openDistanceIfRequested() {
+        guard let request = rootController.distanceRequest else { return }
+        rootController.distanceRequest = nil
+        distanceRequest = request
     }
 
     private func requestRemoval(
@@ -208,9 +221,11 @@ struct InsightsTabView: View {
                 yearChips
                 if store.snapshot.isEmptyPeriod {
                     emptyPeriodCard
+                    distanceButton
                 } else {
                     heroCard
                     activityCard
+                    distanceButton
                     healthCard
                     geographyCard
                     calendarCard
@@ -256,6 +271,7 @@ struct InsightsTabView: View {
             } description: {
                 Text(String(localized: "Walks, rides, countries, and streaks will show up here after a few recorded days."))
             }
+            distanceButton
             tripsButton
                 .padding(.horizontal, 16)
         }
@@ -505,6 +521,27 @@ struct InsightsTabView: View {
             }
             .buttonStyle(.plain)
         }
+    }
+
+    private var distanceButton: some View {
+        Button { distanceRequest = DistanceRequest() } label: {
+            HStack(spacing: 14) {
+                Image("DistanceEarth")
+                    .resizable().frame(width: 44, height: 44).clipShape(Circle())
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("Around Earth").font(.system(.headline, design: .rounded))
+                    Text(DistanceHost.boards == nil ? "Your distance in laps around Earth" : "Your distance and friends’ leaderboards")
+                        .font(.system(.subheadline, design: .rounded))
+                        .foregroundStyle(.secondary)
+                }
+                Spacer()
+                Image(systemName: "chevron.right").font(.footnote.bold()).foregroundStyle(.secondary)
+            }
+            .padding(16).background(MovesPalette.card, in: .rect(cornerRadius: 20))
+            .overlay { RoundedRectangle(cornerRadius: 20).stroke(MovesPalette.border) }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
 
     private var tripsButton: some View {
@@ -807,6 +844,7 @@ final class InsightsStore {
     /// False until the first read finishes, so the tab shows neither zeros nor the empty state.
     private(set) var hasLoaded = false
     private(set) var hasRecordedActivity = false
+    private(set) var distanceTotals = DistanceTotals()
 
     @ObservationIgnored
     private var cache: [String: InsightsSnapshot] = [:]
@@ -896,9 +934,11 @@ final class InsightsStore {
             // shows. Comparing the whole history happens here, not on the main actor, and
             // an unchanged read leaves the snapshot, and every view built on it, alone.
             let daysChanged = source.days != current?.days
+            let distances = DistanceTotals(days: source.days, now: now, zone: calendar.timeZone)
             await MainActor.run {
                 self.finishRead()
                 guard load == self.loadGeneration else { return }
+                if self.distanceTotals != distances { self.distanceTotals = distances }
                 self.apply(source, daysChanged: daysChanged, now: now, calendar: calendar)
             }
         }
@@ -929,6 +969,7 @@ final class InsightsStore {
 
     /// Takes values already read off the store; tests and the loader both end here.
     func apply(_ source: InsightsSource, now: Date = .now, calendar: Calendar = .autoupdatingCurrent) {
+        distanceTotals = DistanceTotals(days: source.days, now: now, zone: calendar.timeZone)
         apply(source, daysChanged: source.days != records, now: now, calendar: calendar)
     }
 
