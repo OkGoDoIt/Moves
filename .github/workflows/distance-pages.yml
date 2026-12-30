@@ -24,7 +24,7 @@ jobs:
       - uses: actions/checkout@v4
       - name: Check viewer and collect only the public files
         run: |
-          node --check Web/wwwroot/view.js
+          node --input-type=module --check < Web/wwwroot/view.js
           mkdir _site
           cp Web/wwwroot/{index.html,style.css,view.js,earth.jpg} _site/
       - uses: actions/upload-pages-artifact@v3

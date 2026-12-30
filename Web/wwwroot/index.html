@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="robots" content="noindex,nofollow,noarchive">
   <meta name="referrer" content="no-referrer">
-  <title>Moves · Around Earth</title>
-  <meta name="description" content="See a distance around Earth or compare this month’s miles with friends.">
+  <title>Moves · Distance cards</title>
+  <meta name="description" content="Make a distance card or compare this month’s totals with friends.">
   <link rel="stylesheet" href="./style.css">
   <script type="module" src="./view.js"></script>
 </head>
@@ -32,19 +32,36 @@
   </div>
 </section>
 <section id="make" hidden>
-  <div class="cover"><img src="./earth.jpg" alt=""></div>
-  <form id="maker" class="panel">
+  <div class="art">
+    <div class="cover"><img src="./earth.jpg" alt=""></div>
+    <canvas id="draft" width="1200" height="1500" role="img" hidden></canvas>
+  </div>
+  <form id="maker" class="panel" autocomplete="off">
     <div class="units choice" role="group" aria-label="What to share">
       <button id="solo" aria-pressed="true" type="button">My card</button>
       <button id="friends" aria-pressed="false" type="button">Leaderboard</button>
     </div>
-    <h1 id="makerTitle">Around Earth</h1>
-    <p id="makerHint">See how far you’ve gone in laps around the equator.</p>
+    <h1 id="makerTitle">Distance cards</h1>
+    <p id="makerHint">Turn your distance into Earth laps or marathons.</p>
     <label>Activity<select name="activity"><option>Walking</option><option>Running</option><option>Cycling</option><option>Travel</option></select></label>
     <label id="alias" hidden>Nickname<input name="alias" autocomplete="off" disabled maxlength="24" required></label>
     <label><span id="distanceLabel">Total distance</span> (<span class="unit">km</span>)<input name="total" type="number" inputmode="decimal" min="0.1" max="10000000" step="0.1" required></label>
     <label id="design">Card style<select name="look"><option value="Orbit">Orbit · Earth laps</option><option value="Atlas">Atlas · Distance</option><option value="Track">Track · Marathons</option></select></label>
-    <label id="yearLabel">Starting year <small>Optional</small><input name="start" type="number" min="1800" inputmode="numeric"></label>
+    <details id="extras">
+      <summary>Add a period or stat</summary>
+      <label>Period<select name="range">
+        <option value="all">All time</option><option value="month">This month</option>
+        <option value="year">One year</option><option value="since">From a starting year</option>
+      </select></label>
+      <label id="yearLabel" hidden><span id="yearText">Year</span><input name="start" type="number" min="1800" inputmode="numeric" disabled required></label>
+      <label>Highlight<select name="highlight">
+        <option value="">No extra stat</option><option value="days">Active days</option>
+        <option value="streak">Longest streak</option><option value="time">Time moving</option>
+        <option value="best">Best day</option>
+      </select></label>
+      <label id="statLabel" hidden><span id="statText"></span><input name="extra" type="number" inputmode="numeric" min="0" disabled required></label>
+      <p id="dayHint" hidden>Count days with at least 500 m of this activity.</p>
+    </details>
     <button class="primary" id="preview">Preview card</button>
     <p>A copy stays in the link. Share only what you’d like others to see.</p>
   </form>
@@ -67,7 +84,7 @@
       <a id="open" class="primary">Open in Moves</a>
       <details>
         <summary>Enter distance here</summary>
-        <form id="entry">
+        <form id="entry" autocomplete="off">
           <label>Nickname<input name="nickname" autocomplete="off" maxlength="24" required></label>
           <label>Monthly total (<span id="entryUnit"></span>)<input name="distance" type="number" min="0" max="100000" step="0.1" inputmode="decimal" required></label>
           <p id="editHelp">Update or remove your score in this browser. Clearing site data loses access. Updates are manual.</p>

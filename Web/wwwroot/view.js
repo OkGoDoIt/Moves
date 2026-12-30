@@ -40,7 +40,11 @@ function chooseUnits(value) {
     const field = $('#maker').elements.total
     const was = $('.unit').textContent
     if (was !== unit && field.value) field.value = (+field.value * (unit === 'mi' ? 1/1.609344 : 1.609344)).toFixed(1)
+    if (was !== unit && maker.highlight.value === 'best' && maker.extra.value)
+      maker.extra.value = (+maker.extra.value * (unit === 'mi' ? 1/1.609344 : 1.609344)).toFixed(1)
     $('.unit').textContent = unit
+    setExtras()
+    updateDraft()
   }
   if (data) {
     const field = $('#entry').elements.distance
@@ -48,6 +52,7 @@ function chooseUnits(value) {
     if (was !== unit && field.value) field.value = (+field.value * (unit === 'mi' ? 1/1.609344 : 1.609344)).toFixed(1)
     $('#entryUnit').textContent = unit
     showBoard()
+    if (copy) sharedURL = copyURL(data.rows)
   }
   if (!$('#card').hidden) paint()
 }
@@ -81,7 +86,16 @@ function paint() {
   for (const button of document.querySelectorAll('#styles button'))
     button.setAttribute('aria-pressed',button.textContent===look)
   $('#story').textContent = look==='Track' ? 'Marathon equivalent' : 'Around Earth'
-  const canvas = $('canvas'), ctx = canvas.getContext('2d')
+  draw($('#card canvas'), {activity,total,start,end,look,month,stat})
+  const link = new URL('./',location.href)
+  link.hash = 'card=' + [activity,raw,month ? end : start,end].join('.') + '&unit=' + unit
+  if (look !== 'Orbit') link.hash += '&look=' + look
+  if (stat) link.hash += '&stat=' + stat[0]
+  if (month) link.hash += '&month=' + month
+  sharedURL = link.href
+}
+function draw(canvas, {activity,total,start,end,look,month,stat}) {
+  const ctx = canvas.getContext('2d')
   const tau = Math.PI * 2, top = -Math.PI / 2
   const lap = 400750 // 40,075.017 km, at the card's 100 m precision
   const laps = Math.floor(total / lap), progress = (total % lap) / lap
@@ -245,34 +259,54 @@ function paint() {
     text(footer,376,475,15,520,gray,'right')
   }
   ctx.restore()
-  const link = new URL(location.href)
-  link.hash = 'card=' + [activity,raw,start,end].join('.') + '&unit=' + unit
-  if (look !== 'Orbit') link.hash += '&look=' + look
-  if (stat) link.hash += '&stat=' + stat[0]
-  if (month) link.hash += '&month=' + month
-  sharedURL = link.href
+
 }
 $('#save').onclick = () => {
   const anchor = document.createElement('a')
   anchor.download = 'Moves-' + activity + '.png'
-  anchor.href = $('canvas').toDataURL()
+  anchor.href = $('#card canvas').toDataURL()
   anchor.click()
 }
+const maker = $('#maker').elements
+function setExtras() {
+  const group = !maker.alias.disabled
+  const year = ['year','since'].includes(maker.range.value)
+  const highlight = maker.highlight.value
+  const best = highlight === 'best'
+  $('#yearLabel').hidden = !year
+  $('#yearText').textContent = maker.range.value === 'since' ? 'Starting year' : 'Year'
+  maker.start.disabled = group || !year
+  $('#statLabel').hidden = !highlight
+  $('#statText').textContent = ({best:'Longest distance in a day (' + unit + ')',
+    days:'Number of days',streak:'Days in a row',time:'Minutes moving'})[highlight] || ''
+  $('#dayHint').hidden = !['days','streak'].includes(highlight)
+  maker.extra.disabled = group || !highlight
+  maker.extra.inputMode = best ? 'decimal' : 'numeric'
+  maker.extra.step = best ? '0.1' : '1'
+  maker.extra.max = best ? 10000000 : 999999999
+}
+maker.range.onchange = setExtras
+maker.highlight.onchange = () => {
+  maker.extra.value = ''
+  setExtras()
+}
 function changeMode(group) {
+  if (group === !maker.alias.disabled) return
   $('#solo').setAttribute('aria-pressed', !group)
   $('#friends').setAttribute('aria-pressed', group)
-  $('#makerTitle').textContent = group ? 'Monthly leaderboard' : 'Around Earth'
+  $('#makerTitle').textContent = group ? 'Monthly leaderboard' : 'Distance cards'
   $('#makerHint').textContent = group ? 'Start a board and send it to friends to add their distances.' :
-    'See how far you’ve gone in laps around the equator.'
+    'Turn your distance into Earth laps or marathons.'
   $('#alias').hidden = !group
-  $('#yearLabel').hidden = group
+  $('#extras').hidden = group
   $('#design').hidden = group
   $('#distanceLabel').textContent = group ? 'This month’s distance' : 'Total distance'
   const f = $('#maker').elements
   f.alias.disabled = !group
-  f.start.disabled = group
+  setExtras()
   f.total.max = group ? 100000 : 10000000
   f.total.value = ''
+  updateDraft()
   $('#preview').textContent = group ? 'Preview leaderboard' : 'Preview card'
 }
 $('#solo').onclick = () => changeMode(false)
@@ -284,12 +318,39 @@ $('#maker').onsubmit = event => {
   if (!f.alias.disabled) {
     const name = f.alias.value.trim().normalize()
     if (!validEntry(name,amount)) return toast('Check your nickname and distance.')
-    location.hash = new URLSearchParams({monthly:thisMonth,mode:f.activity.value,
-      score:amount+'.'+name}).toString().replaceAll('+','%20')
+    location.hash = new URL(copyURL([{name,tenthsKm:amount}],thisMonth,f.activity.value)).hash
     return
   }
-  location.hash = 'card=' + [f.activity.value,amount,f.start.value||0,currentYear].join('.') + '&unit=' + unit + '&look=' + f.look.value
+  const {start,end,look,month,stat} = draftCard(amount)
+  const card = new URLSearchParams({card:[f.activity.value,amount,start,end].join('.'),unit,look})
+  if (month) card.set('month',month)
+  if (stat) {
+    if (stat[1] === 'best' && stat[2] > amount) return toast('Your best day can’t exceed the total distance.')
+    card.set('stat',stat[0])
+  }
+  location.hash = card.toString()
 }
+function draftCard(total) {
+  const f = maker
+  const range = f.range.value
+  const end = range === 'year' && f.start.validity.valid ? +f.start.value : currentYear
+  const start = range === 'month' ? currentYear : !f.start.disabled && f.start.validity.valid ? +f.start.value : 0
+  const month = range === 'month' ? currentYear * 100 + today.getMonth() + 1 : 0
+  const key = f.highlight.value
+  const extra = key === 'best' ? Math.round(+f.extra.value * (unit === 'mi' ? 16.09344 : 10)) : +f.extra.value
+  const stat = key && f.extra.validity.valid ? [key+'.'+extra,key,extra] : null
+  return {activity:f.activity.value,total,start,end,month,stat,look:f.look.value}
+}
+const wide = matchMedia('(min-width:821px)')
+function updateDraft() {
+  const draft = $('#draft')
+  draft.hidden = !wide.matches || !maker.alias.disabled || !maker.total.validity.valid || !globe.naturalWidth
+  if (!draft.hidden) draw(draft,draftCard(Math.round(+maker.total.value * (unit === 'mi' ? 16.09344 : 10))))
+}
+$('#maker').oninput = updateDraft
+$('#maker').onchange = updateDraft
+wide.onchange = updateDraft
+globe.addEventListener('load',updateDraft)
 addEventListener('hashchange', () => location.reload())
 
 function node(tag, content, cls) {
@@ -359,7 +420,7 @@ async function request(action, extra = {}) {
     data = await response.json()
     showBoard()
     if (!prev || prev.month !== data.month || action !== 'view') resetForm()
-    if (action !== 'view') $('details').open = false
+    if (action !== 'view') $('#invited details').open = false
     if (action === 'remove') toast('Score removed')
     if (action === 'post') toast('Distance shared')
   } catch {
@@ -385,6 +446,13 @@ function validEntry(name,n) {
   return name && name === name.trim() && name.length <= 24 && !/[\p{Cc}\p{Cf}]/u.test(name) &&
     Number.isInteger(n) && n >= 0 && n <= 1000000
 }
+// Build links only from visible rows. Discard unrelated fragment fields.
+function copyURL(rows, month = data.month, mode = data.activity) {
+  const next = new URLSearchParams({monthly:month,mode})
+  for (const row of rows) next.append('score',row.tenthsKm+'.'+row.name)
+  if (unit === 'mi') next.append('unit',unit)
+  return new URL('./#' + next.toString().replaceAll('+','%20'), location.href).href
+}
 function showCopy() {
   const activity = params.get('mode'), month = Number(params.get('monthly'))
   const rows = []
@@ -397,6 +465,7 @@ function showCopy() {
   if (!activities.includes(activity) || !Number.isInteger(month) || month<200001 || month>299912 ||
       month%100<1 || month%100>12 || !rows.length) return fail('Ask the sender for the full link.')
   data = {activity,month,rows:rows.sort((a,b)=>b.tenthsKm-a.tenthsKm),canPost:month===thisMonth}
+  sharedURL = copyURL(data.rows)
   showBoard()
   resetForm()
   $('#call').textContent = 'Compare with friends'
@@ -408,24 +477,22 @@ function showCopy() {
   $('#editHelp').textContent = 'Use the same nickname to replace a score in this copy.'
   $('#access').textContent = 'Anyone with the link can see the names and totals and forward a copy.'
   $('#post').textContent = 'Preview updated board'
-  $('#open').href = 'moves://distance/' + location.hash
+  $('#open').href = 'moves://distance/' + new URL(sharedURL).hash
 }
 function addToCopy(name,tenthsKm) {
   if (!validEntry(name,tenthsKm)) return toast('Check your nickname and distance.')
   const rows = data.rows.filter(r=>r.name.toLowerCase()!==name.toLowerCase())
   rows.push({name,tenthsKm})
   rows.sort((a,b)=>b.tenthsKm-a.tenthsKm)
-  const next = new URLSearchParams({monthly:data.month,mode:data.activity})
-  for (const row of rows) next.append('score',row.tenthsKm+'.'+row.name)
-  const hash = next.toString().replaceAll('+','%20')
-  if (hash.length>8192) return toast('This group is too large for one link.')
-  history.pushState(null,'','#'+hash)
+  const next = new URL(copyURL(rows))
+  if (next.hash.length>8193) return toast('This group is too large for one link.')
+  history.pushState(null,'',next.hash)
   sharedURL = location.href
   data.rows = rows
   showBoard()
-  $('#open').href = 'moves://distance/' + location.hash
+  $('#open').href = 'moves://distance/' + new URL(sharedURL).hash
   $('#post').textContent = 'Preview updated board'
-  $('details').open = false
+  $('#invited details').open = false
   $('#call').textContent = 'Your updated copy'
   $('#explanation').textContent = 'Send the new link to share the updated standings.'
   $('#forward').textContent = 'Share updated board'
@@ -436,7 +503,7 @@ function addToCopy(name,tenthsKm) {
 chooseUnits(unit)
 if (copy && location.hash.length <= 8193) showCopy()
 else if (board && uuid.test(board) && (!invite || uuid.test(invite))) {
-  sharedURL = location.href.split('#')[0] + '#board=' + board
+  sharedURL = new URL('./#board=' + board,location.href).href
   $('#open').href = 'moves://distance/' + board + (invite ? '?invite=' + invite : '')
   await request('view')
 } else if (activities.includes(activity) && /^\d{1,9}$/.test(raw) &&

@@ -17,6 +17,9 @@ button:hover,.primary:hover{box-shadow:0 2px 12px #0d27351c;filter:brightness(1.
 button:disabled{opacity:.58}
 a,summary{color:var(--green);font-weight:650}
 summary{cursor:pointer;padding:14px 0}
+#extras{border-top:1px solid #c1d2d8}
+#extras label{display:block;margin-bottom:12px}
+#extras p{font-size:.9rem}
 section{display:grid;grid-template-columns:minmax(0,1.12fr) minmax(0,.88fr);gap:7%;align-items:center;margin:3vh 0}
 h1,h2,p{margin:0}
 h1,h2{letter-spacing:-.04em;line-height:1.08;font-size:clamp(1.85rem,3.8vw,2.55rem)}
@@ -55,7 +58,12 @@ b{font-variant-numeric:tabular-nums;white-space:nowrap}
 .danger{color:#a42330}
 #message:not(:empty){position:fixed;bottom:18px;left:50%;transform:translateX(-50%);background:#13283a;color:white;padding:14px 20px;border-radius:18px;width:max-content;max-width:90%;box-shadow:0 4px 18px #0002}
 #failure{display:grid;grid-template-columns:1fr;gap:18px}
+@media(min-width:821px){
+ .art:has(#draft:not([hidden])) .cover{display:none}
+ .art{position:sticky;top:24px}
+}
 @media(max-width:820px){
+ #draft{display:none}
  header,main{padding:14px 16px;max-width:510px}main{padding-top:0;padding-bottom:50px}
  section{grid-template-columns:1fr;gap:24px;margin:6px 0}
  #card .panel{text-align:center;gap:12px}#card h1{display:none}
@@ -64,7 +72,7 @@ b{font-variant-numeric:tabular-nums;white-space:nowrap}
  .base{padding:10px 16px}
 }
 @media(max-width:375px){.actions{flex-wrap:wrap}.actions>*{padding:11px;font-size:.92rem}li{font-size:.91rem;gap:6px}.face{display:none}}
-@media(prefers-reduced-motion:no-preference){canvas,.sheet{animation:appear .32s ease-out}@keyframes appear{from{opacity:.4;transform:translateY(6px)}}}
+@media(prefers-reduced-motion:no-preference){#card canvas,.sheet{animation:appear .32s ease-out}@keyframes appear{from{opacity:.4;transform:translateY(6px)}}}
 
 .choice button{width:50%;min-height:44px}
 .choice{gap:2px}
